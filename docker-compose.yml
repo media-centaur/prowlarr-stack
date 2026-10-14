@@ -31,7 +31,7 @@ services:
     restart: "no"
 
   prowlarr:
-    image: linuxserver/prowlarr:2.5.2.5491-ls158
+    image: linuxserver/prowlarr:2.6.5.5623-ls163
     container_name: prowlarr
     ports:
       - "9696:9696"
@@ -64,7 +64,7 @@ services:
     restart: "no"
 
   qbittorrent:
-    image: linuxserver/qbittorrent:5.2.3_v2.0.14-ls475
+    image: linuxserver/qbittorrent:5.2.4_v2.0.15-ls480
     container_name: qbittorrent
     environment:
       - PUID=1000
@@ -87,7 +87,7 @@ services:
     # would add latency for no privacy gain. WebUI on 8085 (qBittorrent owns
     # 8080). Shares qBittorrent's bind mounts so the *arr importers see one
     # completed/ tree. Credentials + API key are injected by ./setup.
-    image: linuxserver/sabnzbd:5.1.2-ls271
+    image: linuxserver/sabnzbd:5.1.3-ls276
     container_name: sabnzbd
     environment:
       - PUID=1000

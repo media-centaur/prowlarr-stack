@@ -112,7 +112,7 @@ where notes only hint at it.
    `tests/fixtures/prowlarr.db.seeded`** the same way, so the migration tests run
    against the schema installs will actually have.
 4. **qBittorrent — confirm the libtorrent line is unchanged.** The tag encodes
-   it (`5.2.3_v2.0.14` is libtorrent v2). Crossing v2 → v1 or back invalidates
+   it (`5.2.4_v2.0.15` is libtorrent v2). Crossing v2 → v1 or back invalidates
    every operator's `.fastresume` data and needs an explicit migration plus a
    loud changelog note.
 5. **SABnzbd — confirm the ini keys survive.** Boot the candidate against a copy
