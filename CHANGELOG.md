@@ -9,6 +9,27 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.3.3] - 2026-10-14
+
+### Changed
+- **Bumped three pinned upstream container images to current releases:**
+  Prowlarr `2.5.2.5491-ls158` → `2.6.5.5623-ls163`, qBittorrent
+  `5.2.3_v2.0.14-ls475` → `5.2.4_v2.0.15-ls480`, and SABnzbd `5.1.2-ls271` →
+  `5.1.3-ls276`. gluetun `v3.41.3` and byparr `3.0.4` are already the latest
+  stable releases. **No migration is needed for this bump**, established by
+  booting each new image against a copy of the seeded state:
+  - *Prowlarr*: 2.6.5 adds no database schema changes of its own; it takes the
+    seeded DB to the same schema version (44) as 2.5.2. `DownloadClients`,
+    `Tags`, and `IndexerProxies`, the only tables the stack's migrations touch,
+    keep the same schema and rows. All four migrations give the same result
+    as on 2.5.2, and running them a second time changes nothing.
+  - *qBittorrent*: stays on the libtorrent v2 line (`v2.0.14` → `v2.0.15`), so
+    your existing torrents resume as before. The new version rewrites the
+    seeded `qBittorrent.conf` exactly as the old one does.
+  - *SABnzbd*: keeps `sabnzbd.ini` at `__version__ = 19`, with every setting
+    `./setup` writes still present in the same section after SABnzbd rewrites
+    the file on shutdown.
+
 ## [1.3.2] - 2026-09-17
 
 ### Fixed
