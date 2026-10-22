@@ -160,6 +160,23 @@ validate_cidr() {
   return 0
 }
 
+# validate_subtitle_languages <list>
+# Accepts a comma-separated list of IETF language codes as subliminal's -l
+# takes them (en, nl, pt-BR, zh-Hant), with no spaces. Empty is not accepted
+# here: blank means "subtitles off" and callers handle it before validating.
+validate_subtitle_languages() {
+  local list="${1:-}" code
+  [[ -n "$list" ]] || { echo "error: no languages given" >&2; return 1; }
+  local IFS=,
+  for code in $list; do
+    if ! [[ "$code" =~ ^[a-z]{2,3}(-[A-Za-z]{2,4})?$ ]]; then
+      echo "error: '$code' is not a language code (expected e.g. en, nl, pt-BR)" >&2
+      return 1
+    fi
+  done
+  [[ "$list" != *,,* && "$list" != ,* && "$list" != *, ]] || { echo "error: empty entry in '$list'" >&2; return 1; }
+}
+
 # detect_host_lan_ip [ip_route_output]
 # Parses `ip route get 1.1.1.1` output and echoes the src IP.
 # If no argument is provided, runs `ip route get 1.1.1.1` itself.
@@ -672,7 +689,7 @@ fetch_container_external_ip() {
 verify_isolation() {
   log_phase "verification"
 
-  if ! vpn_profile_active; then
+  if ! profile_active vpn; then
     assert_torrent_indexers_tagged "" "" || return 1
     return 0
   fi
@@ -748,11 +765,48 @@ wait_for_http() {
   done
 }
 
-# vpn_profile_active
-# True when the vpn compose profile is active, i.e. gluetun/byparr exist.
+# write_compose_profiles <env_file>
+# Derives COMPOSE_PROFILES from the operator settings in <env_file> and writes
+# it back. COMPOSE_PROFILES is never set by hand: each optional feature owns
+# one setting, and its profile is listed exactly when that setting is set —
+#   vpn        VPN_SERVICE_PROVIDER   gluetun, byparr
+#   subtitles  SUBTITLE_LANGUAGES     subliminal
+# This is the single derivation; setup and migration 0004 both call it.
+write_compose_profiles() {
+  local env_file="$1" profiles=()
+  [[ -n "$(read_env_value "$env_file" VPN_SERVICE_PROVIDER)" ]] && profiles+=(vpn)
+  [[ -n "$(read_env_value "$env_file" SUBTITLE_LANGUAGES)" ]] && profiles+=(subtitles)
+  local IFS=,
+  write_env_value "$env_file" COMPOSE_PROFILES "${profiles[*]}"
+}
+
+# completed_container_path <host_path> <completed_dir>
+# Maps a host path inside COMPLETED_DIR to the path the containers see it at
+# (/downloads/completed/..., fixed by docker-compose.yml). Both sides are
+# resolved with realpath first, so a symlinked COMPLETED_DIR maps either way —
+# a caller may name a file by the link or by its target. Fails for a path that
+# does not exist or lies outside COMPLETED_DIR.
+completed_container_path() {
+  local path completed
+  path=$(realpath -e -- "$1" 2>/dev/null) || { echo "error: no such file or directory: $1" >&2; return 1; }
+  completed=$(realpath -e -- "$2" 2>/dev/null) || { echo "error: COMPLETED_DIR does not exist: $2" >&2; return 1; }
+  if [[ "$path" == "$completed" ]]; then
+    echo "/downloads/completed"
+  elif [[ "$path" == "$completed"/* ]]; then
+    echo "/downloads/completed/${path#"$completed"/}"
+  else
+    echo "error: $1 is not inside COMPLETED_DIR ($2)" >&2
+    return 1
+  fi
+}
+
+# profile_active <name>
+# True when <name> is one of the comma-separated compose profiles in
+# COMPOSE_PROFILES — vpn (gluetun/byparr) or subtitles (subliminal). Matches
+# whole elements, so one profile's name never activates another's checks.
 # Reads .env in the working directory; every caller runs from the install root.
-vpn_profile_active() {
-  [[ "$(read_env_value .env COMPOSE_PROFILES 2>/dev/null)" == *vpn* ]]
+profile_active() {
+  [[ ",$(read_env_value .env COMPOSE_PROFILES 2>/dev/null)," == *",$1,"* ]]
 }
 
 # wait_for_tunnel_if_configured [timeout_seconds]
@@ -761,7 +815,7 @@ vpn_profile_active() {
 # an otherwise healthy stack — and in ./update that means a spurious rollback.
 wait_for_tunnel_if_configured() {
   local timeout="${1:-60}"
-  if ! vpn_profile_active; then
+  if ! profile_active vpn; then
     log_info "no VPN configured — not waiting for a tunnel"
     return 0
   fi
@@ -776,7 +830,7 @@ gluetun_health_status() {
 # assert_tunnel_healthy — fatal gate, but only when a VPN is configured.
 # With no VPN the gluetun container is absent by design, not broken.
 assert_tunnel_healthy() {
-  if ! vpn_profile_active; then
+  if ! profile_active vpn; then
     log_info "no VPN configured — skipping tunnel checks"
     return 0
   fi
@@ -789,14 +843,35 @@ assert_tunnel_healthy() {
   esac
 }
 
+# subliminal_cli_runs — true when `subliminal --version` succeeds inside the
+# subliminal container. Overridable in tests.
+subliminal_cli_runs() {
+  timeout 30 docker exec subliminal subliminal --version >/dev/null 2>&1
+}
+
+# wait_for_subliminal [timeout_seconds]
+# Polls subliminal_cli_runs until it succeeds or the wall-clock budget runs out;
+# right after a restart the container may not be running yet.
+wait_for_subliminal() {
+  local timeout="${1:-120}"
+  local interval="${HTTP_POLL_INTERVAL:-3}"
+  local deadline=$(( $(date +%s) + timeout ))
+  while :; do
+    subliminal_cli_runs && return 0
+    (( $(date +%s) + interval < deadline )) || return 1
+    sleep "$interval"
+  done
+}
+
 # verify_services [timeout_seconds]
 # Asserts every application service actually answers, not just that the tunnel
 # is up. verify_isolation asserts egress routing only, which left byparr and
 # SABnzbd unverified — an image bump that broke either one passed the upgrade
 # gate and was never rolled back.
-# Returns 0 only if all three probes succeed. byparr is only probed under the
-# vpn profile — without it, gluetun/byparr are absent from the compose project
-# by design, so a non-answering solver there is not a failure.
+# Returns 0 only if every probe succeeds. byparr is only probed under the vpn
+# profile and subliminal only under the subtitles profile — without its profile
+# a service is absent from the compose project by design, so its silence there
+# is not a failure.
 verify_services() {
   local timeout="${1:-120}"
   local failed=0
@@ -813,7 +888,7 @@ verify_services() {
     failed=1
   fi
 
-  if vpn_profile_active; then
+  if profile_active vpn; then
     # byparr answers /health with {"msg":"Byparr is working!",...} on 8191, the
     # same port Prowlarr's FlareSolverr indexer proxy talks to.
     if wait_for_http gluetun "http://127.0.0.1:8191/health" "Byparr" "$timeout"; then
@@ -834,6 +909,19 @@ verify_services() {
     log_fail "sabnzbd" "API did not respond within ${timeout}s"
     log_info "check: docker logs sabnzbd"
     failed=1
+  fi
+
+  if profile_active subtitles; then
+    # subliminal has no HTTP endpoint. Running its CLI inside the container
+    # imports subliminal and its whole Python dependency stack, which is what an
+    # image bump can break.
+    if wait_for_subliminal "$timeout"; then
+      log_ok "subliminal" "CLI runs (subliminal --version)"
+    else
+      log_fail "subliminal" "CLI did not run within ${timeout}s"
+      log_info "check: docker logs subliminal"
+      failed=1
+    fi
   fi
 
   return "$failed"

@@ -22,6 +22,7 @@ REPOS=(
   "ghcr.io/thephaseless/byparr"
   "linuxserver/qbittorrent"
   "linuxserver/sabnzbd"
+  "ghcr.io/diaoul/subliminal"
 )
 
 changed=0

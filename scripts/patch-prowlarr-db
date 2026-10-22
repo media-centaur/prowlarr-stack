@@ -77,14 +77,14 @@ fi
 #
 # Prowlarr now runs on the bridge; only torrent indexers route through
 # gluetun's tunnel, via an Http indexer proxy at gluetun:8888 scoped by the
-# `vpn` tag. vpn_profile_active() reads COMPOSE_PROFILES from `.env` in the
+# `vpn` tag. profile_active vpn reads COMPOSE_PROFILES from `.env` in the
 # current directory — the same file `setup` writes it into, and `setup`
 # always runs from the install root, so no path needs passing here.
 #
 # Keyed on Name='VPN' as well as Implementation='Http' so a user's own
 # unrelated Http-type proxy (if they'd set one up for something else) is
 # never adopted/overwritten — only the proxy this script itself created.
-if vpn_profile_active; then
+if profile_active vpn; then
   sqlite3 "$db" "INSERT INTO Tags (Label) SELECT 'vpn' WHERE NOT EXISTS (SELECT 1 FROM Tags WHERE Label='vpn');"
   vpn_tag=$(sqlite3 "$db" "SELECT Id FROM Tags WHERE Label='vpn' ORDER BY Id LIMIT 1;")
   sqlite3 "$db" "

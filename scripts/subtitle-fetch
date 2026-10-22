@@ -1,0 +1,73 @@
+#!/bin/sh
+# subtitle-fetch — subtitle fetching, run inside the subliminal container.
+#
+# The container is the upstream ghcr.io/diaoul/subliminal image (Alpine, no
+# bash), so this is POSIX sh. docker-compose.yml mounts it read-only from the
+# install dir, so every release replaces it — it is never seeded into config/.
+#
+# One fetch operation, several callers:
+#   subtitle-fetch sweep                    the container's entrypoint: fetch
+#                                           over the library, restricted to the
+#                                           retry window, every sweep interval
+#   subtitle-fetch fetch [--age AGE] PATH…  one fetch over the given container
+#                                           paths; ./subtitles calls this via
+#                                           docker exec, with no age limit
+#
+# Subliminal skips videos that already have a subtitle (external or embedded)
+# in each requested language, and skips hidden directories — SABnzbd's
+# completed/.staging included — so repeated sweeps only query providers for
+# videos still missing a language. Sidecars land next to each video.
+set -u
+
+# Container path of COMPLETED_DIR, fixed by docker-compose.yml.
+LIBRARY=/downloads/completed
+# A video without a sidecar is retried on every sweep until it gets one or
+# ages out of this window. --use-ctime counts the move into completed/ as the
+# video's age, so a finished release is new even when its files keep old mtimes.
+RETRY_WINDOW=2w
+SWEEP_INTERVAL=3600
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') subtitle-fetch: $*"; }
+
+fetch() {
+  age=""
+  if [ "${1:-}" = "--age" ]; then
+    age="${2:?--age needs a value}"
+    shift 2
+  fi
+  if [ $# -eq 0 ]; then
+    echo "usage: subtitle-fetch fetch [--age AGE] PATH..." >&2
+    return 2
+  fi
+  if [ -z "${SUBTITLE_LANGUAGES:-}" ]; then
+    echo "subtitle-fetch: SUBTITLE_LANGUAGES is empty — set it in .env and re-run ./setup" >&2
+    return 2
+  fi
+
+  # Prepend the flags to the paths already in "$@".
+  for lang in $(echo "$SUBTITLE_LANGUAGES" | tr ',' ' '); do
+    set -- -l "$lang" "$@"
+  done
+  if [ -n "$age" ]; then
+    set -- --age "$age" "$@"
+  fi
+  subliminal --cache-dir /cache download --use-ctime "$@"
+}
+
+sweep() {
+  log "sweeping $LIBRARY every ${SWEEP_INTERVAL}s for videos newer than $RETRY_WINDOW (languages: ${SUBTITLE_LANGUAGES:-none})"
+  while :; do
+    # A provider outage must not stop the container; the next sweep retries.
+    fetch --age "$RETRY_WINDOW" "$LIBRARY" || log "sweep failed (exit $?) — retrying in ${SWEEP_INTERVAL}s"
+    sleep "$SWEEP_INTERVAL"
+  done
+}
+
+case "${1:-}" in
+  sweep) sweep ;;
+  fetch) shift; fetch "$@" ;;
+  *)
+    echo "usage: subtitle-fetch sweep | subtitle-fetch fetch [--age AGE] PATH..." >&2
+    exit 2
+    ;;
+esac

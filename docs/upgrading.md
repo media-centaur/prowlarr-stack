@@ -25,7 +25,8 @@ itself back to the version you were on. Steps:
    the **upgrade gate**: the check whose exit status decides whether the new
    version stands or is rolled back. It asserts two things, both fatal:
    *service health* (Prowlarr's `/ping`, byparr's `/health`, and SABnzbd's
-   version endpoint all answer, with a retry window that absorbs slow starts)
+   version endpoint all answer, and `subliminal --version` runs when subtitle
+   fetching is on, with a retry window that absorbs slow starts)
    and *VPN isolation* (Prowlarr via the tunnel, qBittorrent per its mode).
    Both run even when the first fails, so one invocation reports everything
    that is broken.
@@ -91,6 +92,7 @@ version of that image wrote.
 | qbittorrent | `qBittorrent.conf`, `categories.json`, `.fastresume` files | switching libtorrent line (v1 ↔ v2) invalidates resume data; config keys can be renamed across majors |
 | sabnzbd | `config/sabnzbd/sabnzbd.ini` | SAB rewrites the ini on shutdown and versions it via `__version__`. `scripts/set-sab-config` writes `[misc] api_key/complete_dir/script_dir`, `[[server1]]` news-server fields, and `pp`/`script` in every category — a rename in any of those silently stops taking effect |
 | gluetun | none (environment only) | env-var renames or removals break `docker-compose.yml` directly |
+| subliminal | `config/subliminal/` (provider cache only — safe to delete) | nothing stored. Our side is the CLI: `scripts/subtitle-fetch` passes `download --use-ctime --age -l` and `--cache-dir`, and the upgrade gate runs `subliminal --version` |
 | byparr | none | it is reached only through the FlareSolverr `/v1` protocol on port 8191 — a protocol change breaks Prowlarr's indexer proxy |
 
 ### Pre-bump checklist
@@ -128,7 +130,12 @@ where notes only hint at it.
    If a future version gets slower still, raise `HTTP_PROBE_TIMEOUT` in
    `verify_services` — a probe that outruns the endpoint reports a healthy
    solver as dead and rolls back a good upgrade.
-8. **Record the verdict in `CHANGELOG.md` — including when it is "no migration
+8. **subliminal — run the candidate's CLI.** `docker run --rm --entrypoint
+   subliminal ghcr.io/diaoul/subliminal:<tag> download --help` must still list
+   `--use-ctime`, `--age` and `-l`, and `subliminal --version` must succeed. Its
+   tags are not strictly release-only: `2.8.0` reports itself as
+   `2.8.1.dev0+g7fb41f89d` (built 2026-10-13), so record the digest you tested.
+9. **Record the verdict in `CHANGELOG.md` — including when it is "no migration
    needed", and how you established that.** This is the durable artifact. The
    next person bumping the same image needs to know the question was asked and
    answered, not just that a number changed.
@@ -139,8 +146,9 @@ cut the release as below.
 ### After the bump
 
 `./update` will exercise the real thing on a live stack, and the upgrade gate
-now covers all four application services — so a bump that breaks byparr or
-SABnzbd rolls back instead of landing silently. That gate is a backstop, not a
+now covers every application service (subliminal when subtitle fetching is on)
+— so a bump that breaks byparr, SABnzbd or subliminal rolls back instead of
+landing silently. That gate is a backstop, not a
 substitute for the checklist: it proves a service answers, not that it still
 does its job correctly.
 

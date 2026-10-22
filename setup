@@ -236,6 +236,25 @@ else
 fi
 case "$qbt_use_vpn" in 0|1) ;; *) die "QBITTORRENT_USE_VPN must be 0 or 1 (got: $qbt_use_vpn)" ;; esac
 
+# Subtitle fetching (optional, off by default). Blank keeps the subliminal
+# service out of the compose project; a language list puts it in. Asked the same
+# way as the VPN provider: only while blank, or on --reconfigure.
+subtitle_languages=$(read_env_value "$ENV_FILE" SUBTITLE_LANGUAGES)
+if [[ -z "$subtitle_languages" || $RECONFIGURE -eq 1 ]]; then
+  if [[ $NONINTERACTIVE -eq 0 ]]; then
+    echo ""
+    log_info "Subtitles (optional)"
+    log_info "  Fetches subtitles for videos in the completed dir and saves them next to"
+    log_info "  each video. New downloads are retried hourly for two weeks; run"
+    log_info "  ./subtitles once afterwards to cover what is already there."
+    log_info "  Leave blank to keep subtitle fetching off."
+    subtitle_languages=$(prompt_optional "Subtitle languages (comma-separated, e.g. en,nl)" "${subtitle_languages:-}" validate_subtitle_languages)
+  fi
+fi
+if [[ -n "$subtitle_languages" ]]; then
+  validate_subtitle_languages "$subtitle_languages" || die "invalid SUBTITLE_LANGUAGES: $subtitle_languages"
+fi
+
 # --- Phase 3: write .env ---
 log_phase "writing .env"
 write_env_value "$ENV_FILE" VPN_SERVICE_PROVIDER "$provider"
@@ -249,16 +268,14 @@ write_env_value "$ENV_FILE" DOWNLOADS_DIR "$downloads_dir"
 write_env_value "$ENV_FILE" COMPLETED_DIR "$completed_dir"
 write_env_value "$ENV_FILE" ALLOW_NON_MOUNTPOINT "$allow_non_mountpoint"
 write_env_value "$ENV_FILE" QBITTORRENT_USE_VPN "$qbt_use_vpn"
+write_env_value "$ENV_FILE" SUBTITLE_LANGUAGES "$subtitle_languages"
 
 validate_vpn_combination "$provider" "$qbt_use_vpn" || die "invalid VPN configuration"
 
-# COMPOSE_PROFILES gates gluetun/byparr into (or out of) the compose project
-# (see docker-compose.yml). No provider → no VPN service to run.
-if [[ -n "$provider" ]]; then
-  write_env_value "$ENV_FILE" COMPOSE_PROFILES "vpn"
-else
-  write_env_value "$ENV_FILE" COMPOSE_PROFILES ""
-fi
+# COMPOSE_PROFILES gates each optional feature's services into (or out of) the
+# compose project (see docker-compose.yml). It is derived from the settings just
+# written, never prompted for.
+write_compose_profiles "$ENV_FILE"
 # COMPOSE_FILE is read by docker compose itself from .env — every `docker
 # compose` invocation in this dir picks up the right overlay automatically.
 if [[ "$qbt_use_vpn" == "1" ]]; then
@@ -321,6 +338,11 @@ for entry in "${files[@]}"; do
   cp "$src" "$dst"
   log_ok "$dst" "seeded"
 done
+
+# subliminal's cache and HOME. The container runs as 1000:1000 and only ever
+# writes here, so create it as the invoking user rather than letting Docker
+# create a root-owned mount point.
+mkdir -p config/subliminal
 
 # --- Phase 5: qBittorrent static password ---
 # Resolved before the prowlarr-db patch so the same value can be pushed into

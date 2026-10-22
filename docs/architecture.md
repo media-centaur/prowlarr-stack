@@ -16,6 +16,7 @@ tunnel. Usenet does not: only your paid news server sees your address, over TLS.
 | Prowlarr → SABnzbd / qBittorrent API | Compose bridge | service name |
 | SABnzbd | Direct | — |
 | qBittorrent | Direct, or tunnel | `QBITTORRENT_USE_VPN` |
+| subliminal → subtitle providers | Direct | only under the `subtitles` profile |
 
 Prowlarr runs on the compose bridge and publishes its own port. gluetun exposes
 the tunnel as an HTTP proxy on 8888, reachable by sibling containers and never
@@ -23,7 +24,11 @@ published to the host. Prowlarr applies an indexer proxy only to indexers that
 share a tag with it, which is what makes routing per-indexer rather than
 per-container.
 
-With no VPN configured, `COMPOSE_PROFILES` is empty: gluetun and byparr are
+`COMPOSE_PROFILES` is derived by `./setup` (`write_compose_profiles` in
+`scripts/lib/common`), never set by hand: `vpn` is listed when
+`VPN_SERVICE_PROVIDER` is set, `subtitles` when `SUBTITLE_LANGUAGES` is set.
+
+With no VPN configured, `vpn` is absent from `COMPOSE_PROFILES`: gluetun and byparr are
 absent from the project, nothing backs the `vpn` tag, and torrent indexers are
 unusable. Usenet is unaffected. `./setup` accepts a blank VPN provider for this.
 

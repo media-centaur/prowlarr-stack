@@ -298,3 +298,82 @@ test_prompt_with_default_still_requires_a_value() {
   local out; out=$(printf '\nvalue\n' | prompt_with_default "thing" "" 2>/dev/null)
   [[ "$out" == "value" ]]
 }
+
+# --- profile_active ---
+
+_profile_active_with() {  # _profile_active_with <COMPOSE_PROFILES> <name>
+  local dir; dir=$(mktemp -d)
+  printf 'COMPOSE_PROFILES=%s\n' "$1" > "$dir/.env"
+  local rc=0
+  (cd "$dir" && profile_active "$2") || rc=$?
+  rm -rf "$dir"
+  return "$rc"
+}
+
+test_profile_active_matches_a_listed_profile() {
+  _profile_active_with "vpn" vpn
+  _profile_active_with "vpn,subtitles" vpn
+  _profile_active_with "vpn,subtitles" subtitles
+  _profile_active_with "subtitles" subtitles
+}
+
+test_profile_active_matches_whole_elements_only() {
+  refute _profile_active_with "subtitles" vpn
+  refute _profile_active_with "vpnx" vpn
+  refute _profile_active_with "" vpn
+}
+
+test_profile_active_is_false_without_an_env_file() {
+  local dir; dir=$(mktemp -d)
+  local rc=0
+  (cd "$dir" && profile_active vpn) || rc=$?
+  rm -rf "$dir"
+  [[ $rc -ne 0 ]]
+}
+
+# --- write_compose_profiles ---
+
+_derive() {  # _derive <env-contents>; echoes the derived COMPOSE_PROFILES
+  local f; f=$(mktemp)
+  printf '%s\n' "$1" > "$f"
+  write_compose_profiles "$f"
+  read_env_value "$f" COMPOSE_PROFILES
+  rm -f "$f"
+}
+
+test_compose_profiles_unchanged_for_installs_without_subtitles() {
+  # The upgrade path: an existing install has no SUBTITLE_LANGUAGES, so the
+  # derived list must be exactly what it was before the feature existed.
+  [[ "$(_derive "VPN_SERVICE_PROVIDER=nordvpn")" == "vpn" ]]
+  [[ "$(_derive "VPN_SERVICE_PROVIDER=")" == "" ]]
+  [[ "$(_derive "DOWNLOADS_DIR=/tmp/d")" == "" ]]
+}
+
+test_compose_profiles_list_subtitles_when_languages_set() {
+  [[ "$(_derive "SUBTITLE_LANGUAGES=en")" == "subtitles" ]]
+  [[ "$(_derive "VPN_SERVICE_PROVIDER=nordvpn
+SUBTITLE_LANGUAGES=en,nl")" == "vpn,subtitles" ]]
+}
+
+test_compose_profiles_drop_subtitles_when_languages_cleared() {
+  [[ "$(_derive "COMPOSE_PROFILES=vpn,subtitles
+VPN_SERVICE_PROVIDER=nordvpn
+SUBTITLE_LANGUAGES=")" == "vpn" ]]
+}
+
+# --- validate_subtitle_languages ---
+
+test_validate_subtitle_languages_accepts_codes() {
+  validate_subtitle_languages en
+  validate_subtitle_languages en,nl
+  validate_subtitle_languages pt-BR,zh-Hant,fil
+}
+
+test_validate_subtitle_languages_rejects_malformed() {
+  refute validate_subtitle_languages "" 2>/dev/null
+  refute validate_subtitle_languages "en, nl" 2>/dev/null
+  refute validate_subtitle_languages "English" 2>/dev/null
+  refute validate_subtitle_languages "en,,nl" 2>/dev/null
+  refute validate_subtitle_languages "en," 2>/dev/null
+  refute validate_subtitle_languages "EN" 2>/dev/null
+}

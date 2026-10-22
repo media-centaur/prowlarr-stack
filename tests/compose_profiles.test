@@ -29,6 +29,45 @@ COMPLETED_DIR=/tmp/c")
   [[ "$out" == *prowlarr* ]]
 }
 
+test_subliminal_absent_without_the_subtitles_profile() {
+  local out; out=$(_services "COMPOSE_PROFILES=vpn
+DOWNLOADS_DIR=/tmp/d
+COMPLETED_DIR=/tmp/c")
+  [[ "$out" != *subliminal* ]]
+  out=$(_services "DOWNLOADS_DIR=/tmp/d
+COMPLETED_DIR=/tmp/c")
+  [[ "$out" != *subliminal* ]]
+}
+
+test_subliminal_present_with_the_subtitles_profile() {
+  local out; out=$(_services "COMPOSE_PROFILES=subtitles
+DOWNLOADS_DIR=/tmp/d
+COMPLETED_DIR=/tmp/c")
+  [[ "$out" == *subliminal* ]]
+  [[ "$out" != *gluetun* ]]
+  [[ "$out" != *byparr* ]]
+}
+
+test_subtitles_and_vpn_profiles_combine() {
+  local out; out=$(_services "COMPOSE_PROFILES=vpn,subtitles
+DOWNLOADS_DIR=/tmp/d
+COMPLETED_DIR=/tmp/c")
+  [[ "$out" == *subliminal* ]]
+  [[ "$out" == *gluetun* ]]
+  [[ "$out" == *byparr* ]]
+}
+
+test_subliminal_runs_as_the_stack_user() {
+  # The upstream image runs as root; without this, sidecars in the library
+  # would be root-owned.
+  local root; root=$(mktemp -d)
+  cp docker-compose.yml docker-compose.qbt-vpn.yml "$root/"
+  printf 'COMPOSE_PROFILES=subtitles\nCOMPLETED_DIR=/tmp/c\n' > "$root/.env"
+  local user; user=$(cd "$root" && docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["subliminal"]["user"])')
+  rm -rf "$root"
+  [[ "$user" == "1000:1000" ]]
+}
+
 test_qbt_vpn_overlay_without_profile_is_rejected() {
   local out; out=$(_services "COMPOSE_FILE=docker-compose.yml:docker-compose.qbt-vpn.yml
 DOWNLOADS_DIR=/tmp/d

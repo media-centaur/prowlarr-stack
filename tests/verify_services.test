@@ -24,11 +24,15 @@ http_probe_in_container() {
   return 1
 }
 
-# The vpn profile defaults to INACTIVE for these tests. Without this, the suite
+# Every compose profile defaults to INACTIVE for these tests. Without this, the suite
 # would read whatever COMPOSE_PROFILES happens to be in a developer's gitignored
 # .env, so a checkout used to run the stack would test differently from a fresh
 # clone. Tests that need byparr in play turn it on explicitly.
-vpn_profile_active() { return 1; }
+profile_active() { return 1; }
+
+# subliminal is probed by running its CLI, not over HTTP. Healthy by default;
+# tests that need it broken override this.
+subliminal_cli_runs() { return 0; }
 
 _all_healthy() {
   RESPONSES=(
@@ -76,7 +80,7 @@ test_verify_services_fails_when_byparr_down() {
   # vpn profile, so this assertion needs it active.
   _all_healthy
   unset 'RESPONSES[8191/health]'
-  vpn_profile_active() { return 0; }
+  profile_active() { [[ "$1" == vpn ]]; }
   refute verify_services 2 >/dev/null 2>&1
 }
 
@@ -91,7 +95,7 @@ test_verify_services_reports_every_failure_not_just_the_first() {
   # operator everything that is broken. That only makes sense with byparr in
   # play at all, so the vpn profile must read as active for this assertion.
   RESPONSES=()
-  vpn_profile_active() { return 0; }
+  profile_active() { [[ "$1" == vpn ]]; }
   local out
   out=$(verify_services 2 2>&1) || true
   grep -q "prowlarr" <<<"$out" && grep -q "byparr" <<<"$out" && grep -q "sabnzbd" <<<"$out"
@@ -122,15 +126,38 @@ test_byparr_is_not_probed_without_the_vpn_profile() {
   # non-answering solver must not be a failure.
   _all_healthy
   unset 'RESPONSES[8191/health]'
-  vpn_profile_active() { return 1; }
+  profile_active() { return 1; }
   verify_services 2 >/dev/null 2>&1
 }
 
 test_byparr_is_probed_under_the_vpn_profile() {
   _all_healthy
   unset 'RESPONSES[8191/health]'
-  vpn_profile_active() { return 0; }
+  profile_active() { [[ "$1" == vpn ]]; }
   refute verify_services 2 >/dev/null 2>&1
+}
+
+test_subliminal_is_not_probed_without_the_subtitles_profile() {
+  # The upgrade path: an install that never enabled subtitles has no subliminal
+  # container, so the gate must be exactly what it was before the feature.
+  _all_healthy
+  subliminal_cli_runs() { return 1; }
+  profile_active() { return 1; }
+  verify_services 2 >/dev/null 2>&1
+}
+
+test_subliminal_is_probed_under_the_subtitles_profile() {
+  _all_healthy
+  subliminal_cli_runs() { return 1; }
+  profile_active() { [[ "$1" == subtitles ]]; }
+  refute verify_services 2 >/dev/null 2>&1
+}
+
+test_verify_services_passes_with_subliminal_healthy() {
+  _all_healthy
+  profile_active() { [[ "$1" == subtitles ]]; }
+  local out; out=$(verify_services 5 2>&1)
+  grep -q "subliminal" <<<"$out"
 }
 
 test_verify_services_tolerates_sabnzbd_without_usenet_credentials() {

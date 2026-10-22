@@ -111,8 +111,8 @@ test_script_is_executable() {
   [[ -x scripts/tag-vpn-indexers ]]
 }
 
-test_script_guards_on_vpn_profile_active_before_any_other_check() {
-  # With no VPN configured (no .env, so vpn_profile_active is false) the
+test_script_guards_on_vpn_profile_before_any_other_check() {
+  # With no VPN configured (no .env, so profile_active vpn is false) the
   # script must exit 0 having done nothing — in particular, never reach
   # `command -v sqlite3` or `fetch_prowlarr_api_key`, so a usenet-only
   # install never calls Prowlarr's API. Run in an empty tmp dir standing in

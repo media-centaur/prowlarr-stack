@@ -14,6 +14,7 @@ A VPN is optional. Configure one to use torrent indexers, or leave it blank for 
 | **qBittorrent** | A BitTorrent client with a web UI. Handles the actual uploads and downloads. |
 | **SABnzbd** | A Usenet (NZB) download client with a web UI, pre-wired into Prowlarr. Handles usenet grabs. Idle until you add a news-server account — see [docs/indexers.md](docs/indexers.md#usenet-providers). Runs direct (not through the VPN); usenet has no peer exposure. |
 | **byparr** | A maintained, FlareSolverr-API-compatible helper that solves Cloudflare challenge pages on behalf of Prowlarr, so Prowlarr can reach indexers that use them. (In Prowlarr you still add a "FlareSolverr" proxy — byparr speaks that protocol.) |
+| **subliminal** | Optional. Fetches subtitles for finished downloads and saves them next to each video. Off until you choose subtitle languages — see [Subtitles](#subtitles). |
 | **gluetun** | A VPN gateway container. Routes Prowlarr + byparr through your VPN provider so your ISP doesn't see which indexers you're browsing. By default qBittorrent runs at full ISP speed outside the VPN — see [qBittorrent network routing](#qbittorrent-network-routing) for the opt-in tunneled mode. |
 
 Good for building a library of freely-licensed material — Blender Foundation open movies, Internet Archive collections, Academic Torrents research datasets, Creative Commons music — or for curating your own library of content you already own.
@@ -196,6 +197,7 @@ Options:
 ./scripts/stop      # stop it
 ./scripts/restart   # restart (e.g., after OS reboot)
 ./check             # verify every service answers and the VPN routes correctly
+./subtitles         # fetch subtitles now (when subtitle fetching is on)
 ```
 
 ## Reconfigure
@@ -224,6 +226,29 @@ The generated systemd user unit also gets `RequiresMountsFor=…` for both paths
 **Single-disk hosts.** If your storage is just a directory on the root filesystem (no dedicated mount), set `ALLOW_NON_MOUNTPOINT=1` in `.env`. Setup will skip the mountpoint check, `mkdir -p` the paths if needed, and emit the systemd unit without `RequiresMountsFor`. Setup also offers this as an interactive opt-in if it detects a non-mountpoint directory and you're not already opted in.
 
 **Backup/restore portability.** Both keys live in `.env`, so `./backup` captures them and `./restore` reapplies them on the destination machine. If the destination doesn't have those mounts, restore (which calls `setup --non-interactive`) hard-fails with a precise error rather than silently writing to the wrong location.
+
+## Subtitles
+
+Subtitle fetching is off by default. When it is on, the subliminal container checks `COMPLETED_DIR` every hour and saves a subtitle next to each video that is missing one in a language you chose (`Movie.mkv` → `Movie.en.srt`). Videos that already have a subtitle in that language, as a file or a track inside the video, are skipped.
+
+**Turn it on:**
+
+1. Set the languages in `.env` as IETF codes, comma-separated: `SUBTITLE_LANGUAGES=en,nl`. Running `./setup` interactively asks for them while the value is blank.
+2. Run `./setup`. It adds the subliminal service and starts it.
+3. Run `./subtitles` once to fetch for the videos already in `COMPLETED_DIR`.
+
+**Turn it off:** clear `SUBTITLE_LANGUAGES` in `.env` and run `./setup`. Subtitles already saved stay where they are.
+
+| What | Behaviour |
+| --- | --- |
+| New downloads | Retried every hour until a subtitle is found or the video is two weeks old, counted from when it landed in `COMPLETED_DIR`. |
+| Videos older than two weeks | Not fetched by the hourly check. Run `./subtitles` to fetch for them. |
+| `./subtitles` | Fetches for every video in `COMPLETED_DIR`, with no age limit. |
+| `./subtitles <path>…` | Fetches only for those files or folders. Paths must be inside `COMPLETED_DIR`; a symlinked `COMPLETED_DIR` works under either name. |
+| Providers | Subliminal's providers that need no account. A provider that errors is retried on the next hourly check. |
+| Where subtitles go | Next to the video, owned by the same user as the downloads. This suits a `COMPLETED_DIR` that is your library. If something moves videos out of `COMPLETED_DIR` soon after they land, their subtitles may be fetched late or not at all. |
+
+`./check` and `./update` verify that subliminal still runs when subtitle fetching is on.
 
 ## qBittorrent network routing
 

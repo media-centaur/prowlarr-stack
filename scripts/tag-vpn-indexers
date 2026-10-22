@@ -34,7 +34,7 @@ done
 
 # Gate first: a usenet-only install has no gluetun/vpn proxy to route through,
 # and must never call Prowlarr's API on its account.
-vpn_profile_active || { log_info "no VPN configured — nothing to tag"; exit 0; }
+profile_active vpn || { log_info "no VPN configured — nothing to tag"; exit 0; }
 
 command -v sqlite3 >/dev/null || die "sqlite3 is required"
 KEY=$(fetch_prowlarr_api_key) || die "could not read Prowlarr API key (is the stack set up and running?)"

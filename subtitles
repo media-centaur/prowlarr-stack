@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Fetch subtitles now, outside the hourly sweep.
+#
+#   ./subtitles                 every video in COMPLETED_DIR, with no age limit —
+#                               the backfill for a library that predates the
+#                               feature or the retry window
+#   ./subtitles <path>...       only these files or release folders (host paths
+#                               inside COMPLETED_DIR)
+#
+# Runs the same fetch step the sweep uses (scripts/subtitle-fetch) inside the
+# subliminal container, so it needs subtitle fetching enabled (SUBTITLE_LANGUAGES
+# set and ./setup re-run) and the stack running. Videos that already have a
+# subtitle in each configured language are skipped.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+source scripts/lib/common
+
+case "${1:-}" in
+  -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+profile_active subtitles || die "subtitle fetching is off — set SUBTITLE_LANGUAGES in .env and re-run ./setup"
+[[ "$(docker inspect --format '{{.State.Running}}' subliminal 2>/dev/null)" == "true" ]] \
+  || die "the subliminal container is not running — start the stack first (scripts/start)"
+
+completed_dir=$(read_env_value .env COMPLETED_DIR)
+[[ -n "$completed_dir" ]] || die "COMPLETED_DIR is not set in .env"
+
+targets=()
+if [[ $# -eq 0 ]]; then
+  targets=(/downloads/completed)
+else
+  for arg in "$@"; do
+    target=$(completed_container_path "$arg" "$completed_dir") || exit 1
+    targets+=("$target")
+  done
+fi
+
+log_phase "fetching subtitles"
+docker exec subliminal /stack/subtitle-fetch fetch "${targets[@]}"

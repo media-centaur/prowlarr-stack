@@ -2,8 +2,10 @@
 # 0004-per-indexer-egress — move an existing install from "Prowlarr lives inside
 # gluetun's network namespace" to per-indexer egress.
 #
-# Writes COMPOSE_PROFILES=vpn when VPN credentials exist (so gluetun and byparr
-# keep running), re-points the FlareSolverr proxy at gluetun:8191 now that
+# Re-derives COMPOSE_PROFILES, which lists vpn when VPN credentials exist (so
+# gluetun and byparr keep running), through the shared write_compose_profiles —
+# a fresh install runs this on its first ./update, after setup, so a derivation
+# of its own would drop every other profile setup had listed. Re-points the FlareSolverr proxy at gluetun:8191 now that
 # Prowlarr no longer shares its namespace, and seeds the vpn tag + Http proxy.
 # Indexer tagging is NOT done here — protocol is only available from the API, so
 # setup runs scripts/tag-vpn-indexers after the stack is up.
@@ -25,12 +27,11 @@ root="${1:?usage: 0004-per-indexer-egress <install_dir>}"
 db="$root/config/prowlarr/prowlarr.db"
 env_file="$root/.env"
 
+write_compose_profiles "$env_file"
 provider=$(read_env_value "$env_file" VPN_SERVICE_PROVIDER 2>/dev/null || true)
 if [[ -n "$provider" ]]; then
-  write_env_value "$env_file" COMPOSE_PROFILES "vpn"
-  log_ok "0004" "COMPOSE_PROFILES=vpn (VPN credentials present)"
+  log_ok "0004" "COMPOSE_PROFILES=$(read_env_value "$env_file" COMPOSE_PROFILES) (VPN credentials present)"
 else
-  write_env_value "$env_file" COMPOSE_PROFILES ""
   log_info "no VPN credentials — usenet-only stack"
 fi
 

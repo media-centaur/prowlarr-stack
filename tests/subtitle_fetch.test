@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -u
+
+# Runs scripts/subtitle-fetch under sh (the container has no bash) with a stub
+# `subliminal` on PATH that records each argument on its own line.
+_run_fetch() {  # _run_fetch <languages> <subtitle-fetch args...>; echoes recorded args
+  local langs="$1"; shift
+  local dir; dir=$(mktemp -d)
+  cat > "$dir/subliminal" <<EOF
+#!/bin/sh
+for a in "\$@"; do echo "\$a"; done > "$dir/args"
+EOF
+  chmod +x "$dir/subliminal"
+  local rc=0
+  PATH="$dir:$PATH" SUBTITLE_LANGUAGES="$langs" sh scripts/subtitle-fetch "$@" >/dev/null 2>&1 || rc=$?
+  [[ -f "$dir/args" ]] && cat "$dir/args"
+  rm -rf "$dir"
+  return "$rc"
+}
+
+test_script_is_executable() {
+  [[ -x scripts/subtitle-fetch ]]
+}
+
+test_fetch_passes_one_language_flag_per_language() {
+  local args; args=$(_run_fetch "en,nl" fetch /downloads/completed/x)
+  [[ "$(grep -cx -- '-l' <<<"$args")" -eq 2 ]]
+  grep -qx en <<<"$args"
+  grep -qx nl <<<"$args"
+}
+
+test_fetch_uses_ctime_and_the_cache_mount() {
+  local args; args=$(_run_fetch en fetch /downloads/completed/x)
+  grep -qx -- --use-ctime <<<"$args"
+  grep -qx /cache <<<"$args"
+  grep -qx download <<<"$args"
+}
+
+test_fetch_passes_age_only_when_given() {
+  local args
+  args=$(_run_fetch en fetch /downloads/completed/x)
+  refute grep -qx -- --age <<<"$args"
+  args=$(_run_fetch en fetch --age 2w /downloads/completed/x)
+  grep -qx -- --age <<<"$args"
+  grep -qx 2w <<<"$args"
+}
+
+test_fetch_keeps_paths_with_spaces_whole() {
+  local args; args=$(_run_fetch en fetch "/downloads/completed/Some Movie (2020)" /downloads/completed/b)
+  grep -qx "/downloads/completed/Some Movie (2020)" <<<"$args"
+  grep -qx /downloads/completed/b <<<"$args"
+}
+
+test_fetch_refuses_without_languages() {
+  local rc=0
+  _run_fetch "" fetch /downloads/completed/x >/dev/null || rc=$?
+  [[ $rc -ne 0 ]]
+}
+
+test_fetch_refuses_without_paths() {
+  local rc=0
+  _run_fetch en fetch >/dev/null || rc=$?
+  [[ $rc -ne 0 ]]
+}
+
+test_unknown_command_is_rejected() {
+  local rc=0
+  _run_fetch en bogus >/dev/null || rc=$?
+  [[ $rc -ne 0 ]]
+}

@@ -12,6 +12,7 @@ ALLOW_NON_MOUNTPOINT=0
 USENET_SERVER_HOST=news.example.net
 USENET_SERVER_USERNAME=someuser
 USENET_SERVER_PASSWORD=somepass
+SUBTITLE_LANGUAGES=en,nl
 VPN_SERVICE_PROVIDER=nordvpn
 WIREGUARD_PRIVATE_KEY=SECRETKEYSECRETKEYSECRETKEYSECRETKEYSECRET=
 HOST_LAN_IP=192.168.1.10
@@ -67,6 +68,7 @@ test_export_captures_user_supplied_env() {
   local b; b=$(_export "$inst")
   grep -q '^DOWNLOADS_DIR=/mnt/videos/downloads$' "$b/env.subset"
   grep -q '^USENET_SERVER_PASSWORD=somepass$' "$b/env.subset"
+  grep -q '^SUBTITLE_LANGUAGES=en,nl$' "$b/env.subset"
   rm -rf "$inst" "$b"
 }
 

@@ -33,6 +33,16 @@ test_leaves_profile_empty_without_vpn() {
   rm -rf "$root"
 }
 
+test_keeps_the_subtitles_profile_listed() {
+  # A fresh install runs 0004 on its first ./update, after setup has already
+  # derived the profiles. It must not drop subtitles while writing vpn.
+  local root; root=$(_make_root vpn)
+  echo "SUBTITLE_LANGUAGES=en" >> "$root/.env"
+  "$MIGRATION" "$root"
+  grep -q '^COMPOSE_PROFILES=vpn,subtitles$' "$root/.env"
+  rm -rf "$root"
+}
+
 test_repoints_flaresolverr_host() {
   local root; root=$(_make_root vpn)
   "$MIGRATION" "$root"

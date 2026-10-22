@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -u
+
+# shellcheck source=../scripts/lib/common
+source "./scripts/lib/common"
+
+_library() {  # a COMPLETED_DIR with one release folder and one file in it
+  local root; root=$(mktemp -d)
+  mkdir -p "$root/Videos/Some Movie (2020)"
+  touch "$root/Videos/Some Movie (2020)/movie.mkv"
+  echo "$root"
+}
+
+test_command_is_executable() {
+  [[ -x subtitles ]]
+}
+
+test_maps_a_file_inside_completed() {
+  local root; root=$(_library)
+  local out; out=$(completed_container_path "$root/Videos/Some Movie (2020)/movie.mkv" "$root/Videos")
+  rm -rf "$root"
+  [[ "$out" == "/downloads/completed/Some Movie (2020)/movie.mkv" ]]
+}
+
+test_maps_completed_itself_to_the_container_root() {
+  local root; root=$(_library)
+  local out; out=$(completed_container_path "$root/Videos" "$root/Videos")
+  rm -rf "$root"
+  [[ "$out" == "/downloads/completed" ]]
+}
+
+test_maps_through_a_symlinked_completed_dir() {
+  # On the maintainer's host COMPLETED_DIR is a symlink to the library. A caller
+  # may name a video by the link or by its target; both must map.
+  local root; root=$(_library)
+  ln -s "$root/Videos" "$root/completed"
+  local via_link via_target
+  via_link=$(completed_container_path "$root/completed/Some Movie (2020)" "$root/completed")
+  via_target=$(completed_container_path "$root/Videos/Some Movie (2020)" "$root/completed")
+  rm -rf "$root"
+  [[ "$via_link" == "/downloads/completed/Some Movie (2020)" ]]
+  [[ "$via_target" == "/downloads/completed/Some Movie (2020)" ]]
+}
+
+test_rejects_a_path_outside_completed() {
+  local root; root=$(_library)
+  mkdir -p "$root/elsewhere"
+  local rc=0
+  completed_container_path "$root/elsewhere" "$root/Videos" >/dev/null 2>&1 || rc=$?
+  rm -rf "$root"
+  [[ $rc -ne 0 ]]
+}
+
+test_rejects_a_sibling_sharing_the_completed_prefix() {
+  # /x/Videos2 must not count as inside /x/Videos.
+  local root; root=$(_library)
+  mkdir -p "$root/Videos2"
+  local rc=0
+  completed_container_path "$root/Videos2" "$root/Videos" >/dev/null 2>&1 || rc=$?
+  rm -rf "$root"
+  [[ $rc -ne 0 ]]
+}
+
+test_rejects_a_missing_path() {
+  local root; root=$(_library)
+  local rc=0
+  completed_container_path "$root/Videos/nope" "$root/Videos" >/dev/null 2>&1 || rc=$?
+  rm -rf "$root"
+  [[ $rc -ne 0 ]]
+}
+
+test_refuses_when_subtitles_are_off() {
+  # Run a copy from a throwaway root whose .env has no subtitles profile; it
+  # must stop before touching docker.
+  local root; root=$(mktemp -d)
+  mkdir -p "$root/scripts/lib"
+  cp subtitles "$root/subtitles"
+  cp scripts/lib/common "$root/scripts/lib/common"
+  echo "COMPOSE_PROFILES=vpn" > "$root/.env"
+  local out rc=0
+  out=$("$root/subtitles" 2>&1) || rc=$?
+  rm -rf "$root"
+  [[ $rc -ne 0 ]]
+  [[ "$out" == *"subtitle fetching is off"* ]]
+}

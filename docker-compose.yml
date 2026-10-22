@@ -100,3 +100,26 @@ services:
       - ${DOWNLOADS_DIR:-/mnt/videos/downloads}:/downloads
       - ${COMPLETED_DIR:-/mnt/videos/completed}:/downloads/completed
     restart: "no"
+
+  subliminal:
+    # Subtitle fetching. Only part of the project when COMPOSE_PROFILES lists
+    # `subtitles` — ./setup adds it when SUBTITLE_LANGUAGES is set. Sweeps the
+    # completed tree on a timer and writes sidecars next to each video
+    # (scripts/subtitle-fetch). The upstream image runs as root and has no
+    # PUID/PGID handling, so `user` is set here; otherwise every sidecar written
+    # into the library would be root-owned. Runs direct: it only talks to
+    # subtitle providers over HTTPS.
+    image: ghcr.io/diaoul/subliminal:2.8.0
+    container_name: subliminal
+    profiles: ["subtitles"]
+    user: "1000:1000"
+    entrypoint: ["/stack/subtitle-fetch", "sweep"]
+    environment:
+      - HOME=/cache
+      - SUBTITLE_LANGUAGES=${SUBTITLE_LANGUAGES:-}
+      - TZ=Europe/Amsterdam
+    volumes:
+      - ./config/subliminal:/cache
+      - ./scripts/subtitle-fetch:/stack/subtitle-fetch:ro
+      - ${COMPLETED_DIR:-/mnt/videos/completed}:/downloads/completed
+    restart: "no"

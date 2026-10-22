@@ -104,7 +104,7 @@ test_patcher_leaves_password_alone_when_omitted() {
 
 # --- vpn tag + Http indexer proxy ---
 #
-# The patcher checks vpn_profile_active(), which reads COMPOSE_PROFILES from
+# The patcher checks profile_active vpn, which reads COMPOSE_PROFILES from
 # `.env` in the current directory (the same file `setup` writes it into, from
 # the install root it always runs in). These tests run the patcher from a
 # throwaway directory holding both the db and its own `.env`, so they're
