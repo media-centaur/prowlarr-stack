@@ -9,6 +9,34 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.4.0] - 2026-10-22
+
+### Added
+- **Optional subtitle fetching.** Set `SUBTITLE_LANGUAGES` in `.env` (for
+  example `en` or `en,nl`) and run `./setup`. The stack then adds a subliminal
+  container that checks your completed dir every hour and saves a subtitle next
+  to each video that is missing one (`Movie.mkv` → `Movie.en.srt`). New
+  downloads are retried every hour for two weeks. Nothing is installed on the
+  host; subliminal runs in its own container. See "Subtitles" in the README.
+- **`./subtitles` fetches on demand.** With no arguments it covers every video
+  already in your completed dir, so run it once after turning subtitles on.
+  Give it files or folders to fetch for just those. Each release is saved as
+  soon as it is done, so an interrupted run keeps what it already fetched.
+- **Optional OpenSubtitles.com account.** Without an account, OpenSubtitles is
+  searched but nothing can be downloaded from it. Set `OPENSUBTITLES_USERNAME`
+  and `OPENSUBTITLES_PASSWORD` in `.env` and run `./setup` to use it. Accounts
+  have a daily download limit; re-run `./subtitles` on later days to continue.
+
+### Changed
+- **Upgrading changes nothing until you turn subtitles on.** With
+  `SUBTITLE_LANGUAGES` blank, no new container starts and no new image is
+  downloaded. When subtitles are on, `./check` and `./update` also verify that
+  subliminal still runs, and roll back an upgrade that breaks it.
+- Migration 0004 now leaves the `subtitles` profile in place. A fresh install
+  runs it on its first `./update`, where it would otherwise have switched
+  subtitle fetching off until the next update. Installs that already applied
+  it are unaffected.
+
 ## [1.3.3] - 2026-10-14
 
 ### Changed
