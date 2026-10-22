@@ -117,6 +117,10 @@ services:
     environment:
       - HOME=/cache
       - SUBTITLE_LANGUAGES=${SUBTITLE_LANGUAGES:-}
+      # Optional OpenSubtitles.com account. Searching works without one, but
+      # downloads need a login; subliminal reads these natively.
+      - SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_USERNAME=${OPENSUBTITLES_USERNAME:-}
+      - SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_PASSWORD=${OPENSUBTITLES_PASSWORD:-}
       - TZ=Europe/Amsterdam
     volumes:
       - ./config/subliminal:/cache

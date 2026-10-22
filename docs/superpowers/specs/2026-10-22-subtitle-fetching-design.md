@@ -54,11 +54,14 @@ an upgrade that existing installs take without action or risk.
 7. **One fetch operation, three callers.** The sweep loop, operator backfill
    and a future Media Centaur per-release trigger all run the same in-container
    fetch step. The host entry point is `./subtitles [path…]`.
-8. **No provider credentials in this layer.** Subliminal's default providers
-   that need no account are used. Credentials (e.g. OpenSubtitles.com) are a
-   later layer: subliminal reads `SUBLIMINAL_PROVIDER_*` environment variables
-   natively, so adding them means passing optional `.env` values through
-   compose.
+8. **Optional OpenSubtitles.com account.** Subliminal ships its own
+   OpenSubtitles app key, so searching works without an account, but its
+   `download_subtitle` is `@requires_auth`: with no login the first download
+   raises `AuthenticationError` and the provider is dropped for the run (seen on
+   the first live backfill). `OPENSUBTITLES_USERNAME` / `OPENSUBTITLES_PASSWORD`
+   in `.env`, blank by default, are passed to subliminal's native
+   `SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_*` variables. `./setup` warns when only
+   one is set. Both are secrets, so neither goes into the settings bundle.
 
 ## Components
 
@@ -230,7 +233,7 @@ container. Sidecars and `config/subliminal/` remain; both are harmless.
 
 ## Out of scope
 
-- Provider credentials (the next layer; see decision 8).
+- Credentials for providers other than OpenSubtitles.com.
 - Download-client hooks and a request-file queue for Media Centaur. Both can
   be added later on top of `subtitle-fetch fetch` without changing it.
 - Subtitle sync and translation.

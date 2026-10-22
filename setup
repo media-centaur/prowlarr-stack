@@ -254,6 +254,14 @@ fi
 if [[ -n "$subtitle_languages" ]]; then
   validate_subtitle_languages "$subtitle_languages" || die "invalid SUBTITLE_LANGUAGES: $subtitle_languages"
 fi
+# subliminal refuses a username without a password (or the reverse) and drops
+# OpenSubtitles for every run. Warn rather than fail: the other providers still
+# work, and a fatal error here would roll back an otherwise good ./update.
+os_user=$(read_env_value "$ENV_FILE" OPENSUBTITLES_USERNAME)
+os_pass=$(read_env_value "$ENV_FILE" OPENSUBTITLES_PASSWORD)
+if [[ -n "$os_user" && -z "$os_pass" ]] || [[ -z "$os_user" && -n "$os_pass" ]]; then
+  log_warn "OPENSUBTITLES_USERNAME and OPENSUBTITLES_PASSWORD must both be set — OpenSubtitles is skipped until they are"
+fi
 
 # --- Phase 3: write .env ---
 log_phase "writing .env"

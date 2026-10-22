@@ -68,6 +68,15 @@ test_subliminal_runs_as_the_stack_user() {
   [[ "$user" == "1000:1000" ]]
 }
 
+test_subliminal_receives_opensubtitles_credentials() {
+  local root; root=$(mktemp -d)
+  cp docker-compose.yml docker-compose.qbt-vpn.yml "$root/"
+  printf 'COMPOSE_PROFILES=subtitles\nCOMPLETED_DIR=/tmp/c\nOPENSUBTITLES_USERNAME=someone\nOPENSUBTITLES_PASSWORD=secret\n' > "$root/.env"
+  local env; env=$(cd "$root" && docker compose config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["subliminal"]["environment"]; print(e["SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_USERNAME"], e["SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_PASSWORD"])')
+  rm -rf "$root"
+  [[ "$env" == "someone secret" ]]
+}
+
 test_qbt_vpn_overlay_without_profile_is_rejected() {
   local out; out=$(_services "COMPOSE_FILE=docker-compose.yml:docker-compose.qbt-vpn.yml
 DOWNLOADS_DIR=/tmp/d
