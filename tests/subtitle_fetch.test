@@ -8,11 +8,12 @@ _run_fetch() {  # _run_fetch <languages> <subtitle-fetch args...>; echoes record
   local dir; dir=$(mktemp -d)
   cat > "$dir/subliminal" <<EOF
 #!/bin/sh
-for a in "\$@"; do echo "\$a"; done > "$dir/args"
+echo "--run--" >> "$dir/args"
+for a in "\$@"; do echo "\$a"; done >> "$dir/args"
 EOF
   chmod +x "$dir/subliminal"
   local rc=0
-  PATH="$dir:$PATH" SUBTITLE_LANGUAGES="$langs" sh scripts/subtitle-fetch "$@" >/dev/null 2>&1 || rc=$?
+  PATH="$dir:$PATH" SUBTITLE_LANGUAGES="$langs" LIBRARY_OVERRIDE="${LIBRARY_OVERRIDE:-}" sh scripts/subtitle-fetch "$@" >/dev/null 2>&1 || rc=$?
   [[ -f "$dir/args" ]] && cat "$dir/args"
   rm -rf "$dir"
   return "$rc"
@@ -67,4 +68,35 @@ test_unknown_command_is_rejected() {
   local rc=0
   _run_fetch en bogus >/dev/null || rc=$?
   [[ $rc -ne 0 ]]
+}
+
+test_fetch_runs_subliminal_once_per_path() {
+  # Subliminal saves only at the end of a run, so each path gets its own run
+  # and an interruption loses at most one path's work.
+  local args; args=$(_run_fetch en fetch /downloads/completed/a /downloads/completed/b)
+  [[ "$(grep -cx -- '--run--' <<<"$args")" -eq 2 ]]
+  [[ "$(grep -cx -- '-l' <<<"$args")" -eq 2 ]]
+}
+
+test_fetch_continues_after_a_failed_path_and_reports_it() {
+  local dir; dir=$(mktemp -d)
+  printf '#!/bin/sh\necho run >> "%s/runs"\ncase "$*" in *bad*) exit 1 ;; esac\n' "$dir" > "$dir/subliminal"
+  chmod +x "$dir/subliminal"
+  local rc=0
+  PATH="$dir:$PATH" SUBTITLE_LANGUAGES=en sh scripts/subtitle-fetch fetch /x/bad /x/good >/dev/null 2>&1 || rc=$?
+  local runs; runs=$(wc -l < "$dir/runs")
+  rm -rf "$dir"
+  [[ $rc -ne 0 ]]
+  [[ "$runs" -eq 2 ]]
+}
+
+test_backfill_runs_once_per_visible_library_entry() {
+  local lib; lib=$(mktemp -d)
+  mkdir -p "$lib/Movie A" "$lib/Show B" "$lib/.staging"
+  touch "$lib/loose.mkv"
+  local args; args=$(LIBRARY_OVERRIDE="$lib" _run_fetch en backfill)
+  rm -rf "$lib"
+  [[ "$(grep -cx -- '--run--' <<<"$args")" -eq 3 ]]
+  refute grep -q staging <<<"$args"
+  refute grep -qx -- --age <<<"$args"
 }

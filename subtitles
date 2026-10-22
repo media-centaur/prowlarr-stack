@@ -27,15 +27,14 @@ profile_active subtitles || die "subtitle fetching is off — set SUBTITLE_LANGU
 completed_dir=$(read_env_value .env COMPLETED_DIR)
 [[ -n "$completed_dir" ]] || die "COMPLETED_DIR is not set in .env"
 
-targets=()
+log_phase "fetching subtitles"
 if [[ $# -eq 0 ]]; then
-  targets=(/downloads/completed)
+  docker exec subliminal /stack/subtitle-fetch backfill
 else
+  targets=()
   for arg in "$@"; do
     target=$(completed_container_path "$arg" "$completed_dir") || exit 1
     targets+=("$target")
   done
+  docker exec subliminal /stack/subtitle-fetch fetch "${targets[@]}"
 fi
-
-log_phase "fetching subtitles"
-docker exec subliminal /stack/subtitle-fetch fetch "${targets[@]}"

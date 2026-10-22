@@ -9,9 +9,18 @@
 #   subtitle-fetch sweep                    the container's entrypoint: fetch
 #                                           over the library, restricted to the
 #                                           retry window, every sweep interval
-#   subtitle-fetch fetch [--age AGE] PATH…  one fetch over the given container
-#                                           paths; ./subtitles calls this via
-#                                           docker exec, with no age limit
+#   subtitle-fetch backfill                 fetch over every library entry, with
+#                                           no age limit (./subtitles, no args)
+#   subtitle-fetch fetch [--age AGE] PATH…  fetch over the given container
+#                                           paths (./subtitles PATH…)
+#
+# Each PATH gets its own subliminal run. Subliminal downloads for every video
+# in a run before saving any of them, so a long run that is interrupted (setup,
+# update, reboot) loses all of it — and its downloads still count against
+# provider quotas such as OpenSubtitles' daily limit. Backfill therefore passes
+# each top-level library entry as a separate PATH, so every release is saved as
+# soon as it is done. The OpenSubtitles login token is cached in /cache, so
+# separate runs do not log in again.
 #
 # Subliminal skips videos that already have a subtitle (external or embedded)
 # in each requested language, and skips hidden directories — SABnzbd's
@@ -19,8 +28,9 @@
 # videos still missing a language. Sidecars land next to each video.
 set -u
 
-# Container path of COMPLETED_DIR, fixed by docker-compose.yml.
-LIBRARY=/downloads/completed
+# Container path of COMPLETED_DIR, fixed by docker-compose.yml. The override
+# exists for the test harness only.
+LIBRARY="${LIBRARY_OVERRIDE:-/downloads/completed}"
 # A video without a sidecar is retried on every sweep until it gets one or
 # ages out of this window. --use-ctime counts the move into completed/ as the
 # video's age, so a finished release is new even when its files keep old mtimes.
@@ -44,14 +54,39 @@ fetch() {
     return 2
   fi
 
-  # Prepend the flags to the paths already in "$@".
+  failed=0
+  for path in "$@"; do
+    fetch_one "$age" "$path" || failed=1
+  done
+  return "$failed"
+}
+
+# fetch_one <age-or-empty> <path> — one subliminal run.
+fetch_one() {
+  one_age="$1"
+  set -- "$2"
   for lang in $(echo "$SUBTITLE_LANGUAGES" | tr ',' ' '); do
     set -- -l "$lang" "$@"
   done
-  if [ -n "$age" ]; then
-    set -- --age "$age" "$@"
+  if [ -n "$one_age" ]; then
+    set -- --age "$one_age" "$@"
   fi
   subliminal --cache-dir /cache download --use-ctime "$@"
+}
+
+backfill() {
+  # Top-level entries of the library, hidden ones (.staging) excluded — the
+  # same set subliminal itself would scan.
+  set --
+  for entry in "$LIBRARY"/*; do
+    [ -e "$entry" ] && set -- "$@" "$entry"
+  done
+  if [ $# -eq 0 ]; then
+    log "nothing in $LIBRARY"
+    return 0
+  fi
+  log "backfill: $# entries in $LIBRARY, one run each"
+  fetch "$@"
 }
 
 sweep() {
@@ -65,9 +100,10 @@ sweep() {
 
 case "${1:-}" in
   sweep) sweep ;;
+  backfill) backfill ;;
   fetch) shift; fetch "$@" ;;
   *)
-    echo "usage: subtitle-fetch sweep | subtitle-fetch fetch [--age AGE] PATH..." >&2
+    echo "usage: subtitle-fetch sweep | subtitle-fetch backfill | subtitle-fetch fetch [--age AGE] PATH..." >&2
     exit 2
     ;;
 esac

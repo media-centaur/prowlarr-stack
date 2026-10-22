@@ -104,8 +104,19 @@ replaces it.
   stop the container.
 - `subtitle-fetch fetch [--age AGE] PATH…` — turns `SUBTITLE_LANGUAGES` into
   `-l` flags and runs
-  `subliminal --cache-dir /cache download --use-ctime [--age AGE] -l … PATH…`.
-  It exits non-zero when `SUBTITLE_LANGUAGES` is empty.
+  `subliminal --cache-dir /cache download --use-ctime [--age AGE] -l … PATH`
+  **once per PATH**, continuing past a failed path and exiting non-zero if any
+  failed. It exits non-zero when `SUBTITLE_LANGUAGES` is empty.
+- `subtitle-fetch backfill` — runs `fetch` with each visible top-level entry of
+  the library as its own PATH, with no age limit.
+
+One run per path matters because the subliminal CLI downloads for every video
+in a run before saving any (`cli/commands/download_best.py`). The first live
+backfill, a single 742-video run, was interrupted after 35 minutes and saved
+nothing, while its downloads still counted against OpenSubtitles' daily limit.
+Per-entry runs save each release as it finishes. The OpenSubtitles login token
+is cached in `/cache` (`region.set('oscom_token', …)`), so separate runs do not
+log in again.
 
 Subliminal skips hidden directories when scanning (`core.py`, "Skipping hidden
 dirname"), so SABnzbd's `completed/.staging/` is never fetched for. Subliminal
@@ -126,8 +137,8 @@ video that is still missing a language.
   and `COMPLETED_DIR` with `realpath` first, so symlinked libraries map
   correctly (on the maintainer's host `/mnt/videos/completed` is a symlink to
   `/mnt/videos/Videos`). A path outside `COMPLETED_DIR` is rejected.
-- Runs `docker exec subliminal /stack/subtitle-fetch fetch <container-paths>`,
-  with no `--age`.
+- With no arguments, runs `docker exec subliminal /stack/subtitle-fetch
+  backfill`; with paths, `… fetch <container-paths>`. Neither passes `--age`.
 
 This is the interface a later Media Centaur integration calls. That needs no
 change on the stack side, provided Media Centaur's user can run `docker`.
