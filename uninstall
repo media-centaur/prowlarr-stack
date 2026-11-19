@@ -70,6 +70,7 @@ echo "Will remove:"
 echo "  • containers: gluetun, prowlarr, byparr, qbittorrent, sabnzbd, subliminal"
 echo "  • docker networks: $(basename "$INSTALL_DIR")_default"
 echo "  • systemd user unit: $HOME/.config/systemd/user/prowlarr-stack.service"
+echo "  • wiring file: $(wiring_path)"
 echo "  • install dir: $INSTALL_DIR (includes .env with VPN credentials)"
 if [[ $PURGE_IMAGES -eq 1 ]]; then
   echo "  • docker images (--purge-images):"
@@ -110,6 +111,9 @@ if [[ -f "$UNIT_PATH" ]]; then
   systemctl --user daemon-reload
   log_ok "systemd unit" "removed"
 fi
+
+remove_wiring
+log_ok "wiring file" "removed"
 
 log_phase "removing containers + networks"
 docker compose down -v 2>/dev/null || log_warn "docker compose down failed — check: docker ps -a"

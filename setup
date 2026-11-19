@@ -571,6 +571,14 @@ else
   log_warn "Prowlarr API key not yet written after 30s — re-run ./setup, or grab it from the Prowlarr UI later"
 fi
 
+# The wiring file states these same connections for Media Centaur to read. It
+# needs the Prowlarr key, so it is written here and on every later run.
+if write_wiring "$STACK_DIR" "${stack_version:-dev}"; then
+  log_ok "wiring" "$(wiring_path)"
+else
+  log_warn "wiring file not written — a value is not available yet; re-run ./setup"
+fi
+
 echo ""
 echo ""
 echo "${COLOR_BOLD}${COLOR_GREEN}done.${COLOR_RESET}  record these for your media-centaur download-client config:"

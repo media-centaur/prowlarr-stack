@@ -141,8 +141,44 @@ prowlarr-stack/
 10. **Wait for tunnel** — polls gluetun's healthcheck until green (60s timeout). Skipped entirely with no VPN configured.
 11. **Tag torrent indexers** — `scripts/tag-vpn-indexers` puts the `vpn` tag on every enabled torrent-protocol indexer, so the proxy seeded in phase 5 actually applies to something. Runs before the check below, which would otherwise fail on an untagged indexer. Non-fatal.
 12. **Verify isolation** — asserts every enabled torrent indexer carries the `vpn` tag, and that the tunnel's exit IP differs from the direct one. With no VPN, asserts instead that no enabled torrent indexer exists — one could not reach an ISP-blocked site, and would leak if it could. Dumps gluetun's recent log on failure.
+13. **Credentials and wiring** — reads Prowlarr's generated API key (polling up to 30s), prints the addresses and credentials, and writes the [wiring file](#wiring-file).
 
 `./setup --reconfigure` forces the configuration prompts to re-appear (existing values shown as defaults). `./setup --non-interactive` skips prompts and fails fast on any missing required variable — used by `./update`.
+
+## Wiring file
+
+`./setup` ends by writing `${XDG_STATE_HOME:-~/.local/state}/prowlarr-stack/wiring.json`
+(`write_wiring` in `scripts/lib/common`): what a program on this host needs in
+order to use the stack. Media Centaur reads it and offers the values in its
+Settings. Nothing is sent to Media Centaur, and the stack does not need it to be
+installed or running.
+
+```json
+{
+  "format": 1,
+  "stack_version": "v1.5.0",
+  "prowlarr": {"url": "http://127.0.0.1:9696", "api_key": "..."},
+  "torrent": {"type": "qbittorrent", "url": "http://127.0.0.1:8080", "username": "admin", "password": "..."},
+  "usenet": {"type": "sabnzbd", "url": "http://127.0.0.1:8085", "api_key": "..."},
+  "completed_dir": "/mnt/videos/completed"
+}
+```
+
+- **Path.** Fixed, outside the install directory: the install directory is the
+  user's choice, so a reader could not find a file there.
+- **Addresses.** Loopback with the ports the compose file publishes, in both
+  qBittorrent modes. The reader is on the same host, and a LAN address would
+  change with the network. `tests/wiring.test` holds the ports equal to
+  `docker-compose.yml`.
+- **Permissions.** Directory `700`, file `600`, written to a temporary file and
+  renamed. The file holds the same credentials as `.env`.
+- **Lifecycle.** Rewritten on every `./setup` run, so it follows
+  `--reconfigure`, `./update` and `./restore`. `./backup` does not carry it.
+  `./uninstall` removes it. When Prowlarr has not written its API key yet, no
+  file is written and setup says to run again; a partial file would configure a
+  reader halfway.
+- **`format`.** Raised when a field is removed or changes meaning. A reader
+  refuses a format it does not know.
 
 ## Update phases
 
@@ -263,6 +299,7 @@ Every install writes `MANIFEST` at the install root — a plain-text inventory o
 
 - Files created under the install dir (with modes and roles).
 - The systemd user unit path.
+- The wiring file path.
 - The pinned upstream Docker images.
 - Container names.
 - Docker network name.
@@ -276,6 +313,7 @@ MANIFEST format (prefix-keyed plain text):
 file:        <relative path>        mode:<octal>  role:<description>
 dir:         <relative path>        mode:<octal>  role:<description>
 systemd-unit: <absolute path>
+wiring:      <absolute path>
 image:       <image:tag>
 container:   <name>
 network:     <name>

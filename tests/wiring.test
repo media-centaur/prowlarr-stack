@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -u
+
+# shellcheck source=../scripts/lib/common
+source "./scripts/lib/common"
+
+COMPOSE="${COMPOSE:-docker-compose.yml}"
+
+# _wiring_install <dir> — a minimal install: .env with the client credentials
+# and a Prowlarr config.xml that already carries its API key.
+_wiring_install() {
+  local dir="$1"
+  mkdir -p "$dir/config/prowlarr"
+  cat > "$dir/.env" <<'ENV'
+QBITTORRENT_PASSWORD=sample-password
+SABNZBD_API_KEY=0123456789abcdef0123456789abcdef
+COMPLETED_DIR=/mnt/sample/completed
+ENV
+  echo '<Config><ApiKey>abcdef0123456789abcdef0123456789</ApiKey></Config>' \
+    > "$dir/config/prowlarr/config.xml"
+}
+
+_wiring_field() {
+  jexpr "$(cat "$1")" "json_extract(j, '$2')"
+}
+
+test_wiring_path_is_under_xdg_state_home() {
+  local got; got=$(XDG_STATE_HOME=/sample/state wiring_path)
+  [[ "$got" == "/sample/state/prowlarr-stack/wiring.json" ]]
+}
+
+test_wiring_path_defaults_to_local_state() {
+  local got; got=$(XDG_STATE_HOME="" HOME=/sample/home wiring_path)
+  [[ "$got" == "/sample/home/.local/state/prowlarr-stack/wiring.json" ]]
+}
+
+test_write_wiring_states_every_connection() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  export XDG_STATE_HOME="$tmp/state"
+  write_wiring "$tmp/install" "v1.5.0"
+  local file="$tmp/state/prowlarr-stack/wiring.json"
+  [[ "$(_wiring_field "$file" '$.format')" == "1" ]]
+  [[ "$(_wiring_field "$file" '$.stack_version')" == "v1.5.0" ]]
+  [[ "$(_wiring_field "$file" '$.prowlarr.url')" == "http://127.0.0.1:9696" ]]
+  [[ "$(_wiring_field "$file" '$.prowlarr.api_key')" == "abcdef0123456789abcdef0123456789" ]]
+  [[ "$(_wiring_field "$file" '$.torrent.type')" == "qbittorrent" ]]
+  [[ "$(_wiring_field "$file" '$.torrent.url')" == "http://127.0.0.1:8080" ]]
+  [[ "$(_wiring_field "$file" '$.torrent.username')" == "admin" ]]
+  [[ "$(_wiring_field "$file" '$.torrent.password')" == "sample-password" ]]
+  [[ "$(_wiring_field "$file" '$.usenet.type')" == "sabnzbd" ]]
+  [[ "$(_wiring_field "$file" '$.usenet.url')" == "http://127.0.0.1:8085" ]]
+  [[ "$(_wiring_field "$file" '$.usenet.api_key')" == "0123456789abcdef0123456789abcdef" ]]
+  [[ "$(_wiring_field "$file" '$.completed_dir')" == "/mnt/sample/completed" ]]
+  rm -rf "$tmp"
+}
+
+test_write_wiring_is_readable_only_by_its_user() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  export XDG_STATE_HOME="$tmp/state"
+  write_wiring "$tmp/install" "v1.5.0"
+  [[ "$(stat -c %a "$tmp/state/prowlarr-stack")" == "700" ]]
+  [[ "$(stat -c %a "$tmp/state/prowlarr-stack/wiring.json")" == "600" ]]
+  rm -rf "$tmp"
+}
+
+test_write_wiring_keeps_a_password_with_json_metacharacters() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  write_env_value "$tmp/install/.env" QBITTORRENT_PASSWORD 'a"b\c d'
+  export XDG_STATE_HOME="$tmp/state"
+  write_wiring "$tmp/install" "v1.5.0"
+  local file="$tmp/state/prowlarr-stack/wiring.json"
+  [[ "$(_wiring_field "$file" '$.torrent.password')" == "$(read_env_value "$tmp/install/.env" QBITTORRENT_PASSWORD)" ]]
+  rm -rf "$tmp"
+}
+
+test_write_wiring_writes_nothing_without_the_prowlarr_key() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  echo '<Config><ApiKey></ApiKey></Config>' > "$tmp/install/config/prowlarr/config.xml"
+  export XDG_STATE_HOME="$tmp/state"
+  refute write_wiring "$tmp/install" "v1.5.0"
+  refute test -e "$tmp/state/prowlarr-stack/wiring.json"
+  rm -rf "$tmp"
+}
+
+test_write_wiring_writes_nothing_without_a_client_credential() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  write_env_value "$tmp/install/.env" SABNZBD_API_KEY ""
+  export XDG_STATE_HOME="$tmp/state"
+  refute write_wiring "$tmp/install" "v1.5.0"
+  refute test -e "$tmp/state/prowlarr-stack/wiring.json"
+  rm -rf "$tmp"
+}
+
+test_write_wiring_leaves_no_temporary_file() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  export XDG_STATE_HOME="$tmp/state"
+  write_wiring "$tmp/install" "v1.5.0"
+  [[ "$(find "$tmp/state/prowlarr-stack" -type f | wc -l)" == "1" ]]
+  rm -rf "$tmp"
+}
+
+test_remove_wiring_deletes_the_file_and_its_directory() {
+  local tmp; tmp=$(mktemp -d)
+  _wiring_install "$tmp/install"
+  export XDG_STATE_HOME="$tmp/state"
+  write_wiring "$tmp/install" "v1.5.0"
+  remove_wiring
+  refute test -e "$tmp/state/prowlarr-stack"
+  rm -rf "$tmp"
+}
+
+test_remove_wiring_succeeds_when_nothing_was_written() {
+  local tmp; tmp=$(mktemp -d)
+  export XDG_STATE_HOME="$tmp/state"
+  remove_wiring
+  rm -rf "$tmp"
+}
+
+test_manifest_names_the_wiring_file() {
+  local tmp; tmp=$(mktemp -d)
+  export XDG_STATE_HOME="$tmp/state"
+  write_manifest "$tmp" "v1.5.0" >/dev/null
+  grep -qE "^wiring:[[:space:]]+$tmp/state/prowlarr-stack/wiring\.json$" "$tmp/MANIFEST"
+  rm -rf "$tmp"
+}
+
+# The wiring names host ports the compose file publishes. These hold the two
+# together: a port changed in one place fails here.
+test_compose_publishes_the_ports_the_wiring_names() {
+  local config; config=$(docker compose -f "$COMPOSE" config 2>/dev/null)
+  grep -qE 'published:\s*"?9696"?' <<<"$config"
+  grep -qE 'published:\s*"?8080"?' <<<"$config"
+  grep -qE 'published:\s*"?8085"?' <<<"$config"
+}

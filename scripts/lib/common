@@ -1048,6 +1048,102 @@ wait_for_gluetun_healthy() {
   return 1
 }
 
+# --- Wiring ---
+#
+# The wiring is what a program on this host needs in order to use the stack:
+# the address and credential of Prowlarr and of each download client, and the
+# completed directory. ./setup writes it on every run, so it follows every
+# reconfigure, update and restore. Media Centaur reads it and offers the values
+# in its Settings; nothing is sent to it.
+#
+# The file sits at a fixed path outside the install directory, because the
+# install directory is the user's choice and a reader could not find it there.
+# It is regenerated, so ./backup does not carry it.
+
+# The ports the compose file publishes on the host. Held equal to
+# docker-compose.yml by tests/wiring.test.
+WIRING_PROWLARR_URL="http://127.0.0.1:9696"
+WIRING_QBITTORRENT_URL="http://127.0.0.1:8080"
+WIRING_SABNZBD_URL="http://127.0.0.1:8085"
+
+# wiring_path — echoes the wiring file's absolute path.
+wiring_path() {
+  echo "${XDG_STATE_HOME:-$HOME/.local/state}/prowlarr-stack/wiring.json"
+}
+
+# write_wiring <install_dir> <stack_version>
+# Writes the wiring file atomically: directory 700, file 600. Returns 1 and
+# writes nothing when a value is missing — Prowlarr writes its API key on first
+# start, so it can be absent — because a partial file would configure a reader
+# halfway. An earlier file is left as it was.
+write_wiring() {
+  local dir="$1" version="$2"
+  local env_file="$dir/.env"
+  local prowlarr_key qbt_password sab_key completed_dir
+  prowlarr_key=$(fetch_prowlarr_api_key "$dir/config/prowlarr/config.xml") || return 1
+  qbt_password=$(read_env_value "$env_file" QBITTORRENT_PASSWORD)
+  sab_key=$(read_env_value "$env_file" SABNZBD_API_KEY)
+  completed_dir=$(read_env_value "$env_file" COMPLETED_DIR)
+  [[ -n "$qbt_password" && -n "$sab_key" && -n "$completed_dir" ]] || return 1
+
+  local file; file=$(wiring_path)
+  local state_dir; state_dir=$(dirname "$file")
+  mkdir -p "$state_dir" || return 1
+  chmod 700 "$state_dir" || return 1
+
+  # The values reach python through the environment, never the command line,
+  # which any user can read from the process list.
+  local tmp="${file}.tmp.$$"
+  if ! ( umask 077
+         WIRING_STACK_VERSION="$version" \
+         WIRING_PROWLARR_URL="$WIRING_PROWLARR_URL" \
+         WIRING_PROWLARR_KEY="$prowlarr_key" \
+         WIRING_QBITTORRENT_URL="$WIRING_QBITTORRENT_URL" \
+         WIRING_QBITTORRENT_PASSWORD="$qbt_password" \
+         WIRING_SABNZBD_URL="$WIRING_SABNZBD_URL" \
+         WIRING_SABNZBD_KEY="$sab_key" \
+         WIRING_COMPLETED_DIR="$completed_dir" \
+         python3 -c '
+import json, os, sys
+e = os.environ
+json.dump({
+    "format": 1,
+    "stack_version": e["WIRING_STACK_VERSION"],
+    "prowlarr": {"url": e["WIRING_PROWLARR_URL"], "api_key": e["WIRING_PROWLARR_KEY"]},
+    "torrent": {
+        "type": "qbittorrent",
+        "url": e["WIRING_QBITTORRENT_URL"],
+        "username": "admin",
+        "password": e["WIRING_QBITTORRENT_PASSWORD"],
+    },
+    "usenet": {"type": "sabnzbd", "url": e["WIRING_SABNZBD_URL"], "api_key": e["WIRING_SABNZBD_KEY"]},
+    "completed_dir": e["WIRING_COMPLETED_DIR"],
+}, sys.stdout, indent=2)
+sys.stdout.write("\n")
+' > "$tmp" ); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" "$file"
+}
+
+# remove_wiring — deletes the wiring file and its directory. Used by ./uninstall.
+remove_wiring() {
+  local file; file=$(wiring_path)
+  local state_dir; state_dir=$(dirname "$file")
+  if [[ -f "$file" ]]; then
+    if command -v shred >/dev/null 2>&1; then
+      shred -u "$file"
+    else
+      rm -f "$file"
+    fi
+  fi
+  if [[ -d "$state_dir" ]]; then
+    rmdir "$state_dir" 2>/dev/null || true
+  fi
+}
+
 # --- MANIFEST ---
 
 # write_manifest <install_dir> <version>
@@ -1089,6 +1185,7 @@ write_manifest() {
     echo ""
     echo "# System artifacts"
     echo "systemd-unit:  $HOME/.config/systemd/user/prowlarr-stack.service"
+    echo "wiring:  $(wiring_path)"
     echo ""
     echo "# Docker images pulled at install time (pinned versions)"
     local img
