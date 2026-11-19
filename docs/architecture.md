@@ -141,7 +141,7 @@ prowlarr-stack/
 10. **Wait for tunnel** — polls gluetun's healthcheck until green (60s timeout). Skipped entirely with no VPN configured.
 11. **Tag torrent indexers** — `scripts/tag-vpn-indexers` puts the `vpn` tag on every enabled torrent-protocol indexer, so the proxy seeded in phase 5 actually applies to something. Runs before the check below, which would otherwise fail on an untagged indexer. Non-fatal.
 12. **Verify isolation** — asserts every enabled torrent indexer carries the `vpn` tag, and that the tunnel's exit IP differs from the direct one. With no VPN, asserts instead that no enabled torrent indexer exists — one could not reach an ISP-blocked site, and would leak if it could. Dumps gluetun's recent log on failure.
-13. **Credentials and wiring** — reads Prowlarr's generated API key (polling up to 30s), prints the addresses and credentials, and writes the [wiring file](#wiring-file).
+13. **Wiring and endpoints** — reads Prowlarr's generated API key (polling up to 30s), writes the [wiring file](#wiring-file), and prints each service's address with a pointer to Media Centaur's Settings → Acquisition, where the wiring is accepted. No credential is printed.
 
 `./setup --reconfigure` forces the configuration prompts to re-appear (existing values shown as defaults). `./setup --non-interactive` skips prompts and fails fast on any missing required variable — used by `./update`.
 

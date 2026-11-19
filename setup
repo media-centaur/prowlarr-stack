@@ -558,8 +558,8 @@ if [[ -n "$provider" ]]; then
   verify_isolation || die "VPN isolation verification FAILED — see above and check docker logs gluetun"
 fi
 
-# --- Phase 13: credentials summary ---
-log_phase "credentials & endpoints"
+# --- Phase 13: wiring and endpoints ---
+log_phase "wiring & endpoints"
 
 # Prowlarr generates the API key on first startup, then writes it back to
 # config.xml. Poll instead of reading once — gluetun-healthy doesn't mean
@@ -571,29 +571,18 @@ else
   log_warn "Prowlarr API key not yet written after 30s — re-run ./setup, or grab it from the Prowlarr UI later"
 fi
 
-# The wiring file states these same connections for Media Centaur to read. It
-# needs the Prowlarr key, so it is written here and on every later run.
+# The wiring file states these connections, with their credentials, for Media
+# Centaur to read. It needs the Prowlarr key, so it is written here and on
+# every later run. No credential is printed: the terminal is not where they
+# are handed over.
+wiring_written=0
 if write_wiring "$STACK_DIR" "${stack_version:-dev}"; then
+  wiring_written=1
   log_ok "wiring" "$(wiring_path)"
 else
   log_warn "wiring file not written — a value is not available yet; re-run ./setup"
 fi
 
-echo ""
-echo ""
-echo "${COLOR_BOLD}${COLOR_GREEN}done.${COLOR_RESET}  record these for your media-centaur download-client config:"
-echo ""
-echo "  ${COLOR_BOLD}Prowlarr${COLOR_RESET}"
-echo "    URL       http://${lan_ip}:9696"
-if [[ -n "$prowlarr_key" ]]; then
-  echo "    API key   ${COLOR_YELLOW}${prowlarr_key}${COLOR_RESET}"
-else
-  echo "    API key   ${COLOR_DIM}(open the UI → Settings → General)${COLOR_RESET}"
-fi
-echo ""
-echo "  ${COLOR_BOLD}qBittorrent${COLOR_RESET}"
-echo "    URL       http://${lan_ip}:8080"
-echo "    Username  admin"
 # Display path: prefer ~-relative when install dir is under $HOME, since the
 # user's shell is back in their original CWD by now (curl-bootstrap installs
 # into ~/prowlarr-stack and ends there). Bare `./check` would not work.
@@ -604,13 +593,23 @@ if [[ "$STACK_DIR" == "$HOME"/* ]]; then
 else
   display_dir="$STACK_DIR"
 fi
-echo "    Password  ${COLOR_YELLOW}${qbt_pw}${COLOR_RESET}   ${COLOR_DIM}(static — change in .env as QBITTORRENT_PASSWORD and re-run ${display_dir}/setup)${COLOR_RESET}"
+
 echo ""
-echo "  ${COLOR_BOLD}SABnzbd${COLOR_RESET} ${COLOR_DIM}(usenet)${COLOR_RESET}"
-echo "    URL       http://${lan_ip}:8085"
-echo "    API key   ${COLOR_YELLOW}${sab_api_key}${COLOR_RESET}"
+echo ""
+echo "${COLOR_BOLD}${COLOR_GREEN}done.${COLOR_RESET}"
+echo ""
+echo "  ${COLOR_BOLD}Prowlarr${COLOR_RESET}      http://${lan_ip}:9696"
+echo "  ${COLOR_BOLD}qBittorrent${COLOR_RESET}   http://${lan_ip}:8080   ${COLOR_DIM}(user admin; password is QBITTORRENT_PASSWORD in ${display_dir}/.env)${COLOR_RESET}"
+echo "  ${COLOR_BOLD}SABnzbd${COLOR_RESET}       http://${lan_ip}:8085"
 if [[ -z "$usenet_host" ]]; then
   echo "    ${COLOR_DIM}add your Usenet provider account in .env (USENET_SERVER_*) and re-run ${display_dir}/setup${COLOR_RESET}"
+fi
+echo ""
+echo "${COLOR_BOLD}Media Centaur on this computer:${COLOR_RESET} open Settings → Acquisition and accept the prowlarr-stack card."
+if [[ "$wiring_written" == 1 ]]; then
+  echo "  ${COLOR_DIM}Media Centaur elsewhere: the addresses and credentials are in $(wiring_path)${COLOR_RESET}"
+else
+  echo "  ${COLOR_DIM}The card appears once ${display_dir}/setup has run again and written the wiring file.${COLOR_RESET}"
 fi
 echo ""
 echo ""
