@@ -225,6 +225,8 @@ The generated systemd user unit also gets `RequiresMountsFor=…` for both paths
 
 **Single-disk hosts.** If your storage is just a directory on the root filesystem (no dedicated mount), set `ALLOW_NON_MOUNTPOINT=1` in `.env`. Setup will skip the mountpoint check, `mkdir -p` the paths if needed, and emit the systemd unit without `RequiresMountsFor`. Setup also offers this as an interactive opt-in if it detects a non-mountpoint directory and you're not already opted in.
 
+**Changing the paths later.** `./setup --reconfigure` refuses to change either path while qBittorrent has any torrent (a seeding one counts) or SABnzbd has a queued job: both refer to files under the current paths and would not find them under new ones. Let them finish or remove them, then run it again. If a client is not running, setup cannot ask it; it says so and makes the change.
+
 **Backup/restore portability.** Both keys live in `.env`, so `./backup` captures them and `./restore` reapplies them on the destination machine. If the destination doesn't have those mounts, restore (which calls `setup --non-interactive`) hard-fails with a precise error rather than silently writing to the wrong location.
 
 ## Subtitles

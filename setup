@@ -57,6 +57,8 @@ lan_ip=$(read_env_value "$ENV_FILE" HOST_LAN_IP)
 lan_subnet=$(read_env_value "$ENV_FILE" LAN_SUBNET)
 downloads_dir=$(read_env_value "$ENV_FILE" DOWNLOADS_DIR)
 completed_dir=$(read_env_value "$ENV_FILE" COMPLETED_DIR)
+saved_downloads_dir="$downloads_dir"
+saved_completed_dir="$completed_dir"
 allow_non_mountpoint=$(read_env_value "$ENV_FILE" ALLOW_NON_MOUNTPOINT)
 [[ -z "$allow_non_mountpoint" ]] && allow_non_mountpoint=0
 qbt_use_vpn=$(read_env_value "$ENV_FILE" QBITTORRENT_USE_VPN)
@@ -202,6 +204,10 @@ fi
 [[ "$downloads_dir" = /* ]] || die "DOWNLOADS_DIR must be an absolute path: $downloads_dir"
 [[ "$completed_dir" = /* ]] || die "COMPLETED_DIR must be an absolute path: $completed_dir"
 [[ "$downloads_dir" != "$completed_dir" ]] || die "DOWNLOADS_DIR and COMPLETED_DIR must be different paths"
+# A client's torrents and queued jobs name paths under the saved mounts; see
+# storage_change_guard. This runs before anything is written.
+storage_change_guard "$(pwd)" "$saved_downloads_dir" "$saved_completed_dir" "$downloads_dir" "$completed_dir" \
+  || die "storage paths not changed"
 
 # qBittorrent network mode — direct via ISP (default, recommended) or
 # tunneled through gluetun. The recommendation is direct because:

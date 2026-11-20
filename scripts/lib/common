@@ -944,6 +944,88 @@ fetch_download_client_tests() {
   curl -sS --max-time 120 -X POST -H "X-Api-Key: $key" "http://127.0.0.1:9696/api/v1/downloadclient/testall"
 }
 
+# _curl_quote <value> — <value> as a double-quoted curl config string.
+_curl_quote() {
+  local value="${1//\\/\\\\}"
+  printf '"%s"' "${value//\"/\\\"}"
+}
+
+# fetch_qbt_torrents <install_dir> — qBittorrent's torrent list as JSON
+# (GET /api/v2/torrents/info), through the port published on the host. The
+# password reaches curl on stdin, never the command line, which any user can
+# read from the process list. Overridable in tests.
+fetch_qbt_torrents() {
+  local dir="$1" password jar status=0
+  password=$(read_env_value "$dir/.env" QBITTORRENT_PASSWORD)
+  jar=$(mktemp)
+  {
+    printf 'data-urlencode = "username=admin"\n'
+    printf 'data-urlencode = %s\n' "$(_curl_quote "password=$password")"
+  } | curl -fsS --max-time 15 -c "$jar" -o /dev/null -K - \
+        "$WIRING_QBITTORRENT_URL/api/v2/auth/login" 2>/dev/null \
+    && curl -fsS --max-time 15 -b "$jar" "$WIRING_QBITTORRENT_URL/api/v2/torrents/info" 2>/dev/null \
+    || status=1
+  rm -f "$jar"
+  return "$status"
+}
+
+# fetch_sab_queue <install_dir> — SABnzbd's queue as JSON (mode=queue). The
+# API key reaches curl on stdin. Overridable in tests.
+fetch_sab_queue() {
+  local dir="$1" key
+  key=$(read_env_value "$dir/.env" SABNZBD_API_KEY)
+  [[ -n "$key" ]] || return 1
+  {
+    printf 'get\n'
+    printf 'data-urlencode = "mode=queue"\n'
+    printf 'data-urlencode = "output=json"\n'
+    printf 'data-urlencode = %s\n' "$(_curl_quote "apikey=$key")"
+  } | curl -fsS --max-time 15 -K - "$WIRING_SABNZBD_URL/api" 2>/dev/null
+}
+
+# storage_change_guard <install_dir> <old_downloads> <old_completed> <new_downloads> <new_completed>
+# Returns 1, with the reason on stderr, when a storage path would change
+# while a client holds work. qBittorrent's torrents (seeding ones included)
+# and SABnzbd's queued jobs name paths under the old mounts, and each client
+# resumes them on start against the new ones. A first install and an
+# unchanged pair pass without a client being asked. A client that does not
+# answer cannot be asked, so the change passes with a warning: a stack that
+# is stopped, or restored onto another computer, would otherwise have no way
+# to correct its paths.
+storage_change_guard() {
+  local dir="$1" old_dl="$2" old_comp="$3" new_dl="$4" new_comp="$5"
+  [[ -n "$old_dl" && -n "$old_comp" ]] || return 0
+  [[ "$old_dl" != "$new_dl" || "$old_comp" != "$new_comp" ]] || return 0
+
+  local held=() body count
+  if body=$(fetch_qbt_torrents "$dir"); then
+    count=$(jexpr "$body" "json_array_length(j)")
+    if [[ "${count:-0}" -gt 0 ]]; then
+      held+=("qBittorrent has $count $( [[ "$count" -eq 1 ]] && echo torrent || echo torrents )")
+    fi
+  else
+    log_warn "qBittorrent did not answer, so its torrents were not checked before the storage paths change"
+  fi
+  if body=$(fetch_sab_queue "$dir"); then
+    count=$(jexpr "$body" "json_extract(j, '\$.queue.noofslots_total')")
+    if [[ "${count:-0}" -gt 0 ]]; then
+      held+=("SABnzbd has $count $( [[ "$count" -eq 1 ]] && echo job || echo jobs ) queued")
+    fi
+  else
+    log_warn "SABnzbd did not answer, so its queue was not checked before the storage paths change"
+  fi
+
+  [[ ${#held[@]} -gt 0 ]] || return 0
+  {
+    echo "The storage paths cannot change while a download client holds work:"
+    printf '  %s\n' "${held[@]}"
+    echo "They refer to files under $old_dl and $old_comp, which the"
+    echo "clients would not find under the new paths. Let them finish or remove"
+    echo "them, then run ./setup --reconfigure again. Nothing was changed."
+  } >&2
+  return 1
+}
+
 # verify_download_clients [timeout_seconds]
 # Asserts Prowlarr can actually talk to every enabled download client, by
 # having Prowlarr run its own connection test. verify_services proves each
