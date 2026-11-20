@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stops qBittorrent while the VPN tunnel is unhealthy and starts it when the
+# tunnel is healthy again. Run by prowlarr-stack-tunnel-watch.service, which
+# ./setup installs only when qBittorrent is tunneled. See "tunnel watch" in
+# scripts/lib/common.
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+# shellcheck source=lib/common
+source "./scripts/lib/common"
+
+# systemd starts the watch again when this returns.
+tunnel_watch_run gluetun

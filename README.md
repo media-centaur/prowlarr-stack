@@ -270,6 +270,8 @@ Subtitle fetching is off by default. When it is on, the subliminal container che
 
 `./check` knows which mode you're in and inverts its assertion accordingly: in direct mode it requires the prowlarr and qbittorrent IPs to *differ*; in tunneled mode it requires them to *match*.
 
+**When the tunnel drops.** With qBittorrent tunneled, a dropped tunnel cuts it off from every peer while its web UI still answers, so its torrents look stalled rather than disconnected. The stack therefore stops qBittorrent while the tunnel is unhealthy and starts it when the tunnel is healthy again (`prowlarr-stack-tunnel-watch.service`, installed by `./setup` only in this arrangement). Media Centaur then reports the download client as unreachable instead of replacing releases it takes for dead. A qBittorrent you stopped by hand is started again the next time the tunnel recovers. `journalctl --user -u prowlarr-stack-tunnel-watch` shows each stop and start.
+
 ## Something broken?
 
 - **Installer stopped with a precise error** — fix what it named, re-run `./setup`. It's safe to re-run.

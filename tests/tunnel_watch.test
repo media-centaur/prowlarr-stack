@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# While the tunnel is unhealthy a tunneled qBittorrent still answers its web
+# UI and every torrent reads as stalled, which a program polling it takes for
+# dead releases. The watch stops qBittorrent for as long as the tunnel is
+# unhealthy, so the condition reads as what it is: the client is down.
+set -u
+
+# shellcheck source=../scripts/lib/common
+source "./scripts/lib/common"
+
+_calls=""
+tunnel_watch_stop_qbt() { echo stop >> "$_calls"; }
+tunnel_watch_start_qbt() { echo start >> "$_calls"; }
+
+_react() {
+  _calls=$(mktemp)
+  local status
+  for status in "$@"; do tunnel_watch_react "$status" >/dev/null 2>&1; done
+  tr '\n' ' ' < "$_calls"
+  rm -f "$_calls"
+}
+
+test_unhealthy_stops_qbittorrent() {
+  [[ "$(_react "health_status: unhealthy")" == "stop " ]]
+}
+
+test_healthy_starts_qbittorrent() {
+  [[ "$(_react "health_status: healthy")" == "start " ]]
+}
+
+test_a_bare_docker_health_word_is_understood() {
+  # `docker inspect` answers with the bare word; the watch asks it once at start.
+  [[ "$(_react unhealthy)" == "stop " ]]
+}
+
+test_starting_and_other_events_do_nothing() {
+  [[ "$(_react "health_status: starting" starting missing "die" "")" == "" ]]
+}
+
+test_a_tunnel_that_drops_and_returns_stops_then_starts() {
+  [[ "$(_react "health_status: unhealthy" "health_status: healthy")" == "stop start " ]]
+}
+
+test_the_unit_is_wanted_only_for_a_tunneled_qbittorrent() {
+  tunnel_watch_wanted "mullvad" 1
+  refute tunnel_watch_wanted "mullvad" 0
+  refute tunnel_watch_wanted "" 0
+}

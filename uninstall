@@ -105,6 +105,8 @@ systemctl --user stop prowlarr-stack 2>/dev/null || log_warn "systemctl stop fai
 log_ok "systemd" "stopped"
 
 systemctl --user disable prowlarr-stack 2>/dev/null || true
+systemctl --user disable --now prowlarr-stack-tunnel-watch 2>/dev/null || true
+rm -f "$HOME/.config/systemd/user/prowlarr-stack-tunnel-watch.service"
 UNIT_PATH="$HOME/.config/systemd/user/prowlarr-stack.service"
 if [[ -f "$UNIT_PATH" ]]; then
   rm -f "$UNIT_PATH"

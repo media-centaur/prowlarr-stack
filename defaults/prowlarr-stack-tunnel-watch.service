@@ -1,0 +1,14 @@
+[Unit]
+Description=prowlarr-stack: stop qBittorrent while the VPN tunnel is unhealthy
+PartOf=prowlarr-stack.service
+After=prowlarr-stack.service
+
+[Service]
+# INSTALL_DIR is substituted with the absolute install path by ./setup.
+WorkingDirectory=INSTALL_DIR
+ExecStart=INSTALL_DIR/scripts/tunnel-watch
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=prowlarr-stack.service

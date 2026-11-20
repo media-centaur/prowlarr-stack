@@ -522,6 +522,20 @@ systemctl --user daemon-reload
 systemctl --user enable prowlarr-stack.service >/dev/null
 log_ok "prowlarr-stack.service" "installed and enabled"
 
+# The tunnel watch applies only to a tunneled qBittorrent; in every other
+# arrangement its unit is removed.
+WATCH_FILE="$SERVICE_DIR/prowlarr-stack-tunnel-watch.service"
+if tunnel_watch_wanted "$provider" "$qbt_use_vpn"; then
+  sed "s|INSTALL_DIR|$STACK_DIR|g" defaults/prowlarr-stack-tunnel-watch.service > "$WATCH_FILE"
+  systemctl --user daemon-reload
+  systemctl --user enable prowlarr-stack-tunnel-watch.service >/dev/null
+  log_ok "prowlarr-stack-tunnel-watch.service" "installed and enabled"
+else
+  systemctl --user disable --now prowlarr-stack-tunnel-watch.service >/dev/null 2>&1 || true
+  rm -f "$WATCH_FILE"
+  systemctl --user daemon-reload
+fi
+
 # --- Phase 9: start stack ---
 log_phase "starting stack"
 # --force-recreate replaces any pre-existing same-named containers, so stale
@@ -550,6 +564,13 @@ if [[ -n "$provider" ]]; then
     log_info "last 20 lines of gluetun log:"
     docker logs --tail 20 gluetun 2>&1 | sed 's/^/      /' >&2
     die "aborting — VPN tunnel failed to establish"
+  fi
+
+  # Started here, with the tunnel up, rather than with the unit's install:
+  # setup starts the containers itself, not through prowlarr-stack.service.
+  if tunnel_watch_wanted "$provider" "$qbt_use_vpn"; then
+    systemctl --user restart prowlarr-stack-tunnel-watch.service
+    log_ok "tunnel watch" "running"
   fi
 
   # --- Phase 11: tag torrent indexers for vpn routing ---

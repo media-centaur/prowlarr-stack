@@ -827,6 +827,56 @@ gluetun_health_status() {
   docker inspect --format '{{.State.Health.Status}}' gluetun 2>/dev/null || echo "missing"
 }
 
+# --- tunnel watch ---
+# A tunneled qBittorrent shares gluetun's network. When the tunnel drops,
+# gluetun's firewall cuts qBittorrent off, but its web UI still answers and
+# every torrent reads as stalled: to a program polling it, good releases look
+# dead. scripts/tunnel-watch stops qBittorrent while gluetun is unhealthy and
+# starts it when gluetun is healthy again, so the condition reads as the
+# client being down.
+
+# tunnel_watch_wanted <vpn_provider> <qbt_use_vpn> — true when qBittorrent
+# is tunneled, the only arrangement the watch applies to.
+tunnel_watch_wanted() {
+  [[ -n "$1" && "$2" == "1" ]]
+}
+
+# tunnel_watch_stop_qbt / tunnel_watch_start_qbt — run from the install
+# directory. `up` rather than `start`: after gluetun was recreated,
+# qBittorrent's container names a network namespace that no longer exists.
+# Overridable in tests.
+tunnel_watch_stop_qbt() { docker compose stop qbittorrent; }
+tunnel_watch_start_qbt() { docker compose up -d --no-deps qbittorrent; }
+
+# tunnel_watch_react <status> — acts on one gluetun health report: a docker
+# event status ("health_status: unhealthy") or docker inspect's bare word.
+# Anything else, "starting" included, changes nothing.
+tunnel_watch_react() {
+  case "${1#health_status: }" in
+    unhealthy)
+      echo "tunnel unhealthy: stopping qBittorrent"
+      tunnel_watch_stop_qbt ;;
+    healthy)
+      echo "tunnel healthy: starting qBittorrent"
+      tunnel_watch_start_qbt ;;
+  esac
+}
+
+# tunnel_watch_run <tunnel_container> — reacts to the tunnel's health until
+# docker's event stream ends, which it does when the daemon restarts.
+tunnel_watch_run() {
+  local container="$1" current status
+  # The tunnel may already be down when the watch starts.
+  current=$(docker inspect --format '{{.State.Health.Status}}' "$container" 2>/dev/null || echo missing)
+  [[ "$current" != "unhealthy" ]] || tunnel_watch_react "$current"
+
+  docker events --filter "container=$container" --filter type=container \
+    --filter event=health_status --format '{{.Action}}' |
+    while IFS= read -r status; do
+      tunnel_watch_react "$status"
+    done
+}
+
 # assert_tunnel_healthy — fatal gate, but only when a VPN is configured.
 # With no VPN the gluetun container is absent by design, not broken.
 assert_tunnel_healthy() {
@@ -1267,6 +1317,9 @@ write_manifest() {
     echo ""
     echo "# System artifacts"
     echo "systemd-unit:  $HOME/.config/systemd/user/prowlarr-stack.service"
+    if [[ -f "$HOME/.config/systemd/user/prowlarr-stack-tunnel-watch.service" ]]; then
+      echo "tunnel-watch-unit:  $HOME/.config/systemd/user/prowlarr-stack-tunnel-watch.service"
+    fi
     echo "wiring:  $(wiring_path)"
     echo ""
     echo "# Docker images pulled at install time (pinned versions)"
