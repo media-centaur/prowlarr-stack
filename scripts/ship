@@ -219,7 +219,7 @@ cmd_check() {
   fi
 
   banner "Changelog sanity"
-  if [[ ! -f CHANGELOG.md ]] || ! head -1 CHANGELOG.md | grep -q '^# Changelog'; then
+  if [[ ! -f CHANGELOG.md ]] || ! grep -q '^# Changelog' <<< "$(head -1 CHANGELOG.md)"; then
     failures+=("CHANGELOG.md missing or malformed (must start with '# Changelog')")
   elif ! grep -q '^## \[Unreleased\]' CHANGELOG.md; then
     failures+=("CHANGELOG.md has no '## [Unreleased]' section — release inserts below it")

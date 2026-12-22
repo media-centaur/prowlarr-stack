@@ -84,7 +84,7 @@ log_phase "validating tarball"
 
 listing=$(tar tzf "$BACKUP_FILE") || die "not a valid tarball: $BACKUP_FILE"
 is_settings_bundle=0
-echo "$listing" | grep -qx 'SETTINGS-MANIFEST' && is_settings_bundle=1
+grep -qx 'SETTINGS-MANIFEST' <<< "$listing" && is_settings_bundle=1
 
 # Cross-check the flag against what the tarball actually is before anything
 # else — a mismatched flag gets a message naming the flag to use instead,
@@ -118,9 +118,9 @@ else
   [[ -z "$bad" ]] || die "tarball rejected: $bad"
 
   # Required entries.
-  echo "$listing" | grep -qx 'BACKUP-MANIFEST' || die "tarball missing BACKUP-MANIFEST — not a prowlarr-stack backup?"
-  echo "$listing" | grep -qx '\.env' || die "tarball missing .env"
-  echo "$listing" | grep -qE '^config/' || die "tarball missing config/ tree"
+  grep -qx 'BACKUP-MANIFEST' <<< "$listing" || die "tarball missing BACKUP-MANIFEST — not a prowlarr-stack backup?"
+  grep -qx '\.env' <<< "$listing" || die "tarball missing .env"
+  grep -qE '^config/' <<< "$listing" || die "tarball missing config/ tree"
   log_ok "archive" "safe"
 fi
 
