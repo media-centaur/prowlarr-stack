@@ -9,6 +9,37 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.5.0] - 2026-12-23
+
+### Added
+- **Media Centaur can take its connection settings from the stack.** Every
+  `./setup` run writes the address and credential of Prowlarr, qBittorrent and
+  SABnzbd, and your completed dir, to `~/.local/state/prowlarr-stack/wiring.json`,
+  readable only by your user. Media Centaur on the same computer shows them as
+  a card under Settings → Acquisition, and one click saves them. `./uninstall`
+  removes the file.
+- **A tunneled qBittorrent stops while the VPN tunnel is down.** With
+  qBittorrent routed through the VPN, a dropped tunnel used to leave it
+  answering its web UI with every torrent stalled. The stack now stops
+  qBittorrent while the tunnel is unhealthy and starts it when the tunnel is
+  healthy again, so a program watching it sees the client as down.
+  `journalctl --user -u prowlarr-stack-tunnel-watch` shows each stop and start.
+  Installed only when qBittorrent is tunneled.
+
+### Changed
+- **`./setup` no longer prints passwords or API keys.** Its closing summary
+  lists the three addresses and points to Media Centaur's card. The qBittorrent
+  password is `QBITTORRENT_PASSWORD` in `.env`; the other credentials are in
+  the wiring file.
+- **`./setup --reconfigure` refuses to change a storage path while a download
+  client holds work.** qBittorrent's torrents and SABnzbd's queued jobs point
+  at files under the old paths and would not find them under the new ones.
+  Let them finish or remove them, then run it again. A client that is not
+  running cannot be asked, so the change goes through with a warning.
+
+### Fixed
+- **`./restore` could reject a valid backup as missing a file.**
+
 ## [1.4.0] - 2026-10-22
 
 ### Added
