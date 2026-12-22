@@ -41,6 +41,36 @@ test_a_tunnel_that_drops_and_returns_stops_then_starts() {
   [[ "$(_react "health_status: unhealthy" "health_status: healthy")" == "stop start " ]]
 }
 
+# The watch at its start, with docker answering `inspect` with one word and
+# an event stream that has already ended.
+_run_finding() {
+  local found="$1"
+  _calls=$(mktemp)
+  docker() {
+    case "$1" in
+      inspect) echo "$found" ;;
+      events) : ;;
+    esac
+  }
+  tunnel_watch_run gluetun >/dev/null 2>&1
+  unset -f docker
+  tr '\n' ' ' < "$_calls"
+  rm -f "$_calls"
+}
+
+test_the_watch_starting_on_an_unhealthy_tunnel_stops_qbittorrent() {
+  [[ "$(_run_finding unhealthy)" == "stop " ]]
+}
+
+test_the_watch_starting_on_a_healthy_tunnel_starts_qbittorrent() {
+  # qBittorrent may still be stopped from before the watch was restarted.
+  [[ "$(_run_finding healthy)" == "start " ]]
+}
+
+test_the_watch_starting_on_a_tunnel_still_coming_up_waits() {
+  [[ "$(_run_finding starting)" == "" ]]
+}
+
 test_the_unit_is_wanted_only_for_a_tunneled_qbittorrent() {
   tunnel_watch_wanted "mullvad" 1
   refute tunnel_watch_wanted "mullvad" 0

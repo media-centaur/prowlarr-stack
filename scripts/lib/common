@@ -866,9 +866,12 @@ tunnel_watch_react() {
 # docker's event stream ends, which it does when the daemon restarts.
 tunnel_watch_run() {
   local container="$1" current status
-  # The tunnel may already be down when the watch starts.
+  # The watch acts on the tunnel's state as it finds it, since it may have
+  # missed the event that produced it: the tunnel can already be down, and it
+  # can be healthy again with qBittorrent still stopped by an earlier run of
+  # the watch (docker's event stream ends when the daemon restarts).
   current=$(docker inspect --format '{{.State.Health.Status}}' "$container" 2>/dev/null || echo missing)
-  [[ "$current" != "unhealthy" ]] || tunnel_watch_react "$current"
+  tunnel_watch_react "$current"
 
   docker events --filter "container=$container" --filter type=container \
     --filter event=health_status --format '{{.Action}}' |

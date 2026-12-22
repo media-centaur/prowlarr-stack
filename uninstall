@@ -70,6 +70,9 @@ echo "Will remove:"
 echo "  • containers: gluetun, prowlarr, byparr, qbittorrent, sabnzbd, subliminal"
 echo "  • docker networks: $(basename "$INSTALL_DIR")_default"
 echo "  • systemd user unit: $HOME/.config/systemd/user/prowlarr-stack.service"
+if [[ -f "$HOME/.config/systemd/user/prowlarr-stack-tunnel-watch.service" ]]; then
+  echo "  • systemd user unit: $HOME/.config/systemd/user/prowlarr-stack-tunnel-watch.service"
+fi
 echo "  • wiring file: $(wiring_path)"
 echo "  • install dir: $INSTALL_DIR (includes .env with VPN credentials)"
 if [[ $PURGE_IMAGES -eq 1 ]]; then
