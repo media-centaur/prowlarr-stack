@@ -126,7 +126,7 @@ test_archive_contract_wants_every_entry_point_executable() {
   done
   printf '' > "$root/scripts/lib_common_placeholder"; mkdir -p "$root/scripts/lib"; printf '' > "$root/scripts/lib/common"
   check_archive_contract "$root"
-  chmod -x "$root/scripts/run-migrations scripts/run"
+  chmod -x "$root/scripts/run-migrations"
   refute check_archive_contract "$root" 2>/dev/null
   rm -rf "$root"
 }
