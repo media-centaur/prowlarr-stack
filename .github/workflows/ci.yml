@@ -22,8 +22,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # the last tag is the version to update from
 
       # The containers run as uid 1000; the runner's own user may not be.
       - name: Create a uid 1000 user with a systemd session

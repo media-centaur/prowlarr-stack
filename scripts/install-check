@@ -113,7 +113,10 @@ remove
 
 # --- 2 --------------------------------------------------------------------
 
-LAST=$(git tag --sort=-v:refname | head -n1)
+# The published release rather than the last tag: a tag exists for a few
+# minutes before its files do.
+LAST=$(basename "$("$REAL_CURL" -fsSLI -o /dev/null -w '%{url_effective}' \
+  https://github.com/media-centaur/prowlarr-stack/releases/latest)")
 step "update from the last release, $LAST"
 "$REAL_CURL" -fsSL -o "$WORK/last.tar.gz" \
   "https://github.com/media-centaur/prowlarr-stack/releases/download/$LAST/prowlarr-stack-$LAST.tar.gz"
