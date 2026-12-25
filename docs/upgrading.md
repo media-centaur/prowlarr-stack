@@ -191,5 +191,5 @@ Operators then get it via `./update`.
 ## Relationship to backup/restore
 
 `./update` takes its own pre-flight backup for rollback. `./backup` / `./restore`
-are the separate, portable snapshot tools (see the README) — use them for
+are the separate, portable snapshot tools (see [backup.md](backup.md)) — use them for
 migrating to a new machine or keeping durable off-box copies.

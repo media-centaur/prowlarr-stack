@@ -1,300 +1,218 @@
 # prowlarr-stack
 
-A self-hosted stack for discovering and downloading torrents on your home server. One command sets it up; another updates it; another tears it down.
+Search for films, series, music and books across many sites at once, and download them to your own computer. One command installs everything, already connected.
 
-Torrent indexer queries and grabs are routed through a WireGuard VPN tunnel — most torrent sites are ISP-blocked, and peers see your address. Usenet indexers run direct, because only your paid news server ever sees your address, over TLS.
+## What you can do with it
 
-A VPN is optional. Configure one to use torrent indexers, or leave it blank for a usenet-only stack.
+- **Search everywhere from one page.** Choose the sites you want, and one search covers all of them.
+- **Download from torrents, Usenet or both.** Finished downloads land in the folder you choose.
+- **Keep your torrent searches private.** They go through your VPN, so your internet provider can't see or block them.
+- **Use sites that check your browser first.** Many sites protected by Cloudflare work too.
+- **Get subtitles automatically,** in the languages you choose, saved next to each video.
+- **Let [Media Centaur](https://media-centaur.net/) run it for you.** Pick a film or a season there, or have new episodes arrive as they air, and they show up in your library ready to play.
+- **Update without worry.** If an update goes wrong, you get the version you had back.
+- **Move to another computer.** One backup file carries your whole setup.
 
-## What's in the stack
+You choose the sites and what to download. There is plenty that is free to share: [Blender's open movies](https://studio.blender.org/films/), the [Internet Archive](https://archive.org) and [Academic Torrents](https://academictorrents.com).
 
-| Tool | What it does |
-| --- | --- |
-| **Prowlarr** | Searches across your chosen indexers (tracker sites) from one place. Has a web UI and an API that other tools can hit. |
-| **qBittorrent** | A BitTorrent client with a web UI. Handles the actual uploads and downloads. |
-| **SABnzbd** | A Usenet (NZB) download client with a web UI, pre-wired into Prowlarr. Handles usenet grabs. Idle until you add a news-server account — see [docs/indexers.md](docs/indexers.md#usenet-providers). Runs direct (not through the VPN); usenet has no peer exposure. |
-| **byparr** | A maintained, FlareSolverr-API-compatible helper that solves Cloudflare challenge pages on behalf of Prowlarr, so Prowlarr can reach indexers that use them. (In Prowlarr you still add a "FlareSolverr" proxy — byparr speaks that protocol.) |
-| **subliminal** | Optional. Fetches subtitles for finished downloads and saves them next to each video. Off until you choose subtitle languages — see [Subtitles](#subtitles). |
-| **gluetun** | A VPN gateway container. Routes Prowlarr + byparr through your VPN provider so your ISP doesn't see which indexers you're browsing. By default qBittorrent runs at full ISP speed outside the VPN — see [qBittorrent network routing](#qbittorrent-network-routing) for the opt-in tunneled mode. |
+## Before you install
 
-Good for building a library of freely-licensed material — Blender Foundation open movies, Internet Archive collections, Academic Torrents research datasets, Creative Commons music — or for curating your own library of content you already own.
+You need a computer running Linux, and a way to download: torrents, Usenet or both.
 
-## Requirements
+| | Torrents | Usenet |
+|---|---|---|
+| What it is | People share files directly with each other | You download from a company's servers |
+| What you need | A VPN subscription | A Usenet provider account, and usually an account with a search site |
+| Good to know | Many sites are free | Often faster; both accounts usually cost money |
 
-- A Linux host with Docker + Docker Compose v2
-- `sqlite3` installed (`pacman -S sqlite` / `apt install sqlite3`)
-- A mounted storage location for downloads (default `/mnt/videos`; configurable via `DOWNLOADS_DIR` and `COMPLETED_DIR` — see [Storage paths](#storage-paths))
-- **A WireGuard-capable VPN subscription** with a [supported provider](docs/providers.md). This is non-negotiable — the stack does not support a direct-to-ISP mode.
+You can start with one and add the other later.
+
+### 1. Install Docker
+
+Docker is the program that runs the stack. Open a terminal and paste the commands for your system.
+
+**Ubuntu or Debian**
+
+```sh
+sudo apt update && sudo apt install -y curl sqlite3 python3
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+```
+
+**Arch**
+
+```sh
+sudo pacman -S --needed docker docker-compose curl sqlite python
+sudo systemctl enable --now docker
+sudo usermod -aG docker $USER
+```
+
+For another system, follow [Docker's instructions](https://docs.docker.com/engine/install/), and install `curl`, `sqlite3` and `python3` as well.
+
+**Restart the computer**, then check that Docker works:
+
+```sh
+docker run --rm hello-world
+```
+
+You should see "Hello from Docker!".
+
+### 2. Make two folders
+
+One is for downloads in progress, the other for finished ones:
+
+```sh
+mkdir -p ~/Videos/downloads ~/Videos/completed
+realpath ~/Videos/downloads ~/Videos/completed
+```
+
+The second command prints the full name of each folder, such as `/home/alex/Videos/downloads`. Keep them handy; the installer asks for them.
+
+To use another drive, make the two folders there instead.
+
+### 3. Get your VPN key (torrents only)
+
+The stack connects to your VPN with a **WireGuard private key**: a line of 44 letters, numbers and symbols that you get from your VPN provider. Treat it like a password.
+
+Find your provider in the **[VPN guide](docs/providers.md)** and follow its steps. NordVPN, ProtonVPN, Mullvad, Surfshark, IVPN, AirVPN and Windscribe are covered, and many others work. Some providers also give you an address or a second key; keep those too.
 
 ## Install
 
-**One-liner:**
+Paste this into a terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | sh
 ```
 
-Downloads the latest release, verifies its SHA256 checksum, extracts it to `~/prowlarr-stack`, and runs the interactive setup.
+It asks a few questions. **When a question shows an answer in [brackets], press Enter to accept it.** You won't be asked all of these:
 
-Want to read the script first? Same URL, just pipe to `less`:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | less
-```
-
-**Or: download + verify by hand:**
-
-1. Grab the latest `prowlarr-stack-vX.Y.Z.tar.gz` and `SHA256SUMS` from the [Releases page](https://github.com/media-centaur/prowlarr-stack/releases).
-2. `sha256sum -c SHA256SUMS`
-3. `tar xf prowlarr-stack-vX.Y.Z.tar.gz && cd prowlarr-stack-vX.Y.Z`
-4. `./install`
-
-Either path runs the same interactive flow: prerequisite check, VPN provider selection, credential entry (with provider-specific hints), LAN auto-detection, stack startup, and VPN-isolation verification.
-
-When it's done:
-
-- **Prowlarr** → <http://localhost:9696> — add indexers, connect to qBittorrent.
-- **qBittorrent** → <http://localhost:8080> — watch torrent downloads progress.
-- **SABnzbd** → <http://localhost:8085> — usenet downloads (add a news-server account first; see [docs/indexers.md](docs/indexers.md#usenet-providers)). Jobs assemble in `completed/.staging/`; only finished, cleaned-up content moves into the completed tree, so importers watching it never see repair/unpack churn.
-- **What was installed where?** → `cat ~/prowlarr-stack/MANIFEST`
-
-Full per-provider credential-extraction steps: [docs/providers.md](docs/providers.md).
-
-How to add and tune your indexers (and which ones to disable when searches feel slow): [docs/indexers.md](docs/indexers.md).
-
-## Update
-
-```sh
-~/prowlarr-stack/update
-```
-
-This is a **transaction**: it takes a pre-flight backup, downloads the latest
-release (verifying its SHA256), preserves your `.env` and `config/`, swaps in the
-new version, runs any pending DB migrations, restarts, and verifies gluetun
-health, service health, Prowlarr's connection to each download client, and VPN
-isolation. If anything fails — a bad migration, gluetun not coming up, a service
-not answering, a download client Prowlarr can't reach, isolation broken — it
-**automatically rolls back** to the version you were on.
-
-Pin to a specific version (upgrade, downgrade, or roll back):
-
-```sh
-~/prowlarr-stack/update --version vX.Y.Z --yes
-```
-
-Opt into weekly unattended upgrades (safe because of the auto-rollback):
-
-```sh
-~/prowlarr-stack/update --enable-auto     # ~/prowlarr-stack/update --disable-auto to undo
-```
-
-Full procedure, all flags, and the maintainer release flow: [docs/upgrading.md](docs/upgrading.md).
-
-## Backup & restore
-
-Capture your VPN credentials, indexer setup, qBittorrent prefs, and
-download-client wiring into a single tarball, then drop it on any clean
-machine to reproduce the exact same configured stack — no UI re-setup.
-
-**Take a backup:**
-
-```sh
-~/prowlarr-stack/backup
-# → $HOME/prowlarr-stack-backup-<host>-<UTC>.tar.gz  (mode 600)
-```
-
-The script briefly stops the stack so SQLite is consistent, tars `.env` +
-`config/` + a small `BACKUP-MANIFEST`, then restarts. Use `--output PATH`
-to write somewhere other than `$HOME`, or `--no-stop` to snapshot live
-(faster, accepts a small risk of SQLite WAL inconsistency).
-
-**The tarball contains your WireGuard private key and qBittorrent
-password.** Treat it like a credential file: store it in a password
-manager, encrypted volume, or another safe location. As a guard rail,
-`./backup` refuses to write into a directory containing `.git/` or
-`.jj/`.
-
-### Settings only
-
-A full backup reproduces *this* install, generated values and all. To rebuild
-from scratch instead — a clean install, a new machine — a settings bundle
-carries only what you supplied and would otherwise have to type in again.
-
-```sh
-~/prowlarr-stack/backup --settings-only
-# → $HOME/prowlarr-stack-settings-<host>-<UTC>.tar.gz  (mode 600)
-```
-
-| Carried | Regenerated on the new install |
+| It asks for | What to answer |
 |---|---|
-| Storage paths | Prowlarr and SABnzbd API keys |
-| Usenet server host, username, password | qBittorrent password |
-| Prowlarr indexers, with their tags | Download-client and indexer-proxy wiring |
-| SABnzbd categories and tuning | `HOST_LAN_IP`, `LAN_SUBNET` |
-| | VPN credentials, including your WireGuard key |
+| install dir | Press Enter. |
+| VPN provider | Your provider's name in small letters without spaces, such as `protonvpn`. Press Enter to leave it blank if you only use Usenet. |
+| WireGuard private key | Paste your key and press Enter. Nothing appears as you paste; that is normal. |
+| WireGuard addresses, preshared key | Paste them from your VPN provider. |
+| Exit country | The country your VPN connects through. One close to you is usually fastest. |
+| Host LAN IP, LAN subnet | Press Enter. Both are found for you. |
+| Downloads dir | The full name of your `downloads` folder. |
+| Completed dir | The full name of your `completed` folder. |
+| Route qBittorrent through the VPN tunnel? | See below. |
+| Subtitle languages | Such as `en`, or `en,nl` for two. Press Enter for no subtitles. |
+| Use this folder on the root fs? | `y`, if the folders are on your computer's main drive. |
 
-Your VPN details are not in a settings bundle; you enter them during install.
-The bundle does still hold your usenet password and indexer API keys, so store
-it the same way you would a full backup.
+**Should torrent downloads use the VPN?** Your searches always do. For the downloads themselves:
 
-To rebuild:
+- **No** is faster, and is what happens if you press Enter. The people you share files with, and your internet provider, can see that your address is using torrents.
+- **Yes** hides your address behind the VPN. Downloads are usually slower, and with many VPN providers you share less back.
 
-1. `./backup --settings-only`, and keep the tarball somewhere safe.
-2. Install as normal.
-3. `./restore --settings-only /path/to/prowlarr-stack-settings-*.tar.gz`
-4. `./check`
+The first install downloads several programs, so give it a few minutes. It has worked when you see **install complete**.
 
-Step 3 merges your settings into the fresh install and leaves everything setup
-generated in place. Running it twice changes nothing.
+## After installing
 
-**Restore on the same install dir:**
+### 1. Add sites to search
 
-```sh
-~/prowlarr-stack/restore /path/to/prowlarr-stack-backup-*.tar.gz
-```
+1. Open <http://localhost:9696>. This is Prowlarr, where you search. If it asks you to create a username and password, choose them now.
+2. Go to **Indexers → Add Indexer**. An *indexer* is a site Prowlarr can search.
+3. Pick a site, press **Test**, then **Save**. Sites marked **Public** need no account.
+4. If you added torrent sites, run this so that their searches use your VPN:
 
-This stops the stack, snapshots your existing `.env` and `config/` to
-`.env.pre-restore-<UTC>` and `config.pre-restore-<UTC>/` (so you can
-roll back), extracts the backup, scrubs the source machine's
-`HOST_LAN_IP` / `LAN_SUBNET` so this machine's values are auto-detected,
-re-runs `./setup --non-interactive` to re-patch the Prowlarr DB and
-qBittorrent password against the new IP, and re-runs `./check`.
+   ```sh
+   ~/prowlarr-stack/scripts/tag-vpn-indexers
+   ```
 
-**Restore as part of a clean install (one shot):**
+   Run it again whenever you add a torrent site.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | sh -s -- --restore /path/to/backup.tar.gz
-```
+A few good sites work better than many. The [indexer guide](docs/indexers.md) helps you choose, and explains what to do when a site is slow or blocked.
 
-The bootstrap downloads the latest release, extracts it, and hands off
-to `./install --restore`, which skips the interactive prompts and
-applies the backup directly. Pass an absolute path; the script
-validates the file is readable before downloading anything.
+### 2. Add your Usenet account (Usenet only)
 
-**Cross-machine LAN safety.** `HOST_LAN_IP` is baked into Prowlarr's
-download-client row in `prowlarr.db`. Restore strips that key from the
-restored `.env`, so the receiving machine's actual IP is detected and
-re-patched into the DB — your restored stack points qBittorrent at the
-right host, not the source machine's address.
+1. Open the settings file:
 
-## Uninstall
+   ```sh
+   nano ~/prowlarr-stack/.env
+   ```
 
-```sh
-~/prowlarr-stack/uninstall
-```
+2. Fill in the server address, username and password from your Usenet provider. If these lines aren't there, add them at the end:
 
-Reads `MANIFEST` and removes exactly what the installer put on your system: containers, networks, the systemd user unit, and the install dir (including `.env`). Your downloaded media under `DOWNLOADS_DIR` and `COMPLETED_DIR` is left alone by default.
+   ```
+   USENET_SERVER_HOST=
+   USENET_SERVER_USERNAME=
+   USENET_SERVER_PASSWORD=
+   ```
 
-Options:
+3. Press **Ctrl+O**, **Enter**, then **Ctrl+X** to save and close.
+4. Run `~/prowlarr-stack/setup`, and press Enter at any question it asks again.
 
-- `--purge-images` — also `docker rmi` the pinned upstream images.
-- `--purge-data --yes-really` — also remove the contents of `DOWNLOADS_DIR` and `COMPLETED_DIR`. The second flag is a deliberate guard.
+### 3. Download something
 
-## Daily use
+Search in Prowlarr and press the download button next to a result. Watch it arrive:
 
-```sh
-./scripts/start     # start the stack
-./scripts/stop      # stop it
-./scripts/restart   # restart (e.g., after OS reboot)
-./check             # verify every service answers and the VPN routes correctly
-./subtitles         # fetch subtitles now (when subtitle fetching is on)
-```
+| Page | Shows |
+|---|---|
+| <http://localhost:8080> | Torrents, in qBittorrent |
+| <http://localhost:8085> | Usenet, in SABnzbd |
 
-## Reconfigure
-
-To rotate a key, switch VPN provider, move to a new LAN, etc.:
+qBittorrent's username is `admin`. This shows its password:
 
 ```sh
-./setup --reconfigure
-./scripts/restart
-./check
+grep QBITTORRENT_PASSWORD ~/prowlarr-stack/.env
 ```
 
-Your existing values appear as defaults at each prompt — hit Enter to keep, or type over to change.
+When a download finishes, it is in your `completed` folder.
 
-## Storage paths
+### 4. Connect Media Centaur
 
-qBittorrent's host download paths are configured via two `.env` keys:
+If Media Centaur runs on the same computer, under the same user:
 
-- `DOWNLOADS_DIR` — bind-mounted to `/downloads` inside qBittorrent. In-flight torrents and the `incomplete/` subdir live here.
-- `COMPLETED_DIR` — bind-mounted to `/downloads/completed`. Completed downloads land here.
+1. Open **Settings → Acquisition**.
+2. On the **prowlarr-stack** card, press **Accept and test**.
+3. If the card says your `completed` folder isn't in your library, add the folder under **Settings → Library**.
 
-Defaults: `/mnt/videos/downloads` and `/mnt/videos/completed`. `./setup` prompts for both and verifies each path lives on a dedicated mount (using `findmnt --target`, so subdirectories of a mount count — your `/mnt/videos` mount covers `/mnt/videos/downloads` etc.). If the path is on the root filesystem, setup refuses to start the stack — that's the guard against silent writes to the root fs.
+On another computer, follow [these steps](https://github.com/media-centaur/media-centaur/wiki/Prowlarr-Integration#configure-media-centaur).
 
-The generated systemd user unit also gets `RequiresMountsFor=…` for both paths, so a reboot won't start the stack until the underlying filesystems are mounted.
+## Everyday commands
 
-**Single-disk hosts.** If your storage is just a directory on the root filesystem (no dedicated mount), set `ALLOW_NON_MOUNTPOINT=1` in `.env`. Setup will skip the mountpoint check, `mkdir -p` the paths if needed, and emit the systemd unit without `RequiresMountsFor`. Setup also offers this as an interactive opt-in if it detects a non-mountpoint directory and you're not already opted in.
+The stack starts by itself when you log in.
 
-**Changing the paths later.** `./setup --reconfigure` refuses to change either path while qBittorrent has any torrent (a seeding one counts) or SABnzbd has a queued job: both refer to files under the current paths and would not find them under new ones. Let them finish or remove them, then run it again. If a client is not running, setup cannot ask it; it says so and makes the change.
+| To | Run |
+|---|---|
+| Check that everything works | `~/prowlarr-stack/check` |
+| Update to the newest version | `~/prowlarr-stack/update` |
+| Update by itself every week | `~/prowlarr-stack/update --enable-auto` |
+| Change your answers from the install | `~/prowlarr-stack/setup --reconfigure` |
+| Fetch missing subtitles now | `~/prowlarr-stack/subtitles` |
+| Save a backup | `~/prowlarr-stack/backup` |
+| Stop it | `~/prowlarr-stack/scripts/stop` |
+| Start it | `~/prowlarr-stack/scripts/start` |
+| Remove it, keeping your downloads | `~/prowlarr-stack/uninstall` |
 
-**Backup/restore portability.** Both keys live in `.env`, so `./backup` captures them and `./restore` reapplies them on the destination machine. If the destination doesn't have those mounts, restore (which calls `setup --non-interactive`) hard-fails with a precise error rather than silently writing to the wrong location.
+A backup contains your VPN key and passwords, so keep it somewhere safe.
 
-## Subtitles
+## If something goes wrong
 
-Subtitle fetching is off by default. When it is on, the subliminal container checks `COMPLETED_DIR` every hour and saves a subtitle next to each video that is missing one in a language you chose (`Movie.mkv` → `Movie.en.srt`). Videos that already have a subtitle in that language, as a file or a track inside the video, are skipped.
+If the install stopped partway, fix the problem and run `~/prowlarr-stack/install --reconfigure`. It offers your earlier answers again, except the VPN key, which you paste in again. If that file doesn't exist yet, use the original install command.
 
-**Turn it on:**
+| You see | Do this |
+|---|---|
+| `docker is required but not installed` | Go back to [Install Docker](#1-install-docker). |
+| `permission denied` and `docker` | Restart the computer. If it still happens, run `sudo usermod -aG docker $USER` and restart again. |
+| `… does not exist — mount your storage there first` | The folder isn't there. [Make it](#2-make-two-folders), and check that you typed its full name. |
+| `VPN tunnel failed to establish` | The VPN key is usually wrong or has expired. Get a new one, run `~/prowlarr-stack/install --reconfigure` and paste it in. |
+| `torrent indexers missing the vpn tag` | Run `~/prowlarr-stack/scripts/tag-vpn-indexers`. |
+| A page doesn't open | Run `~/prowlarr-stack/scripts/restart`, wait a minute, then run `~/prowlarr-stack/check`. |
 
-1. Set the languages in `.env` as IETF codes, comma-separated: `SUBTITLE_LANGUAGES=en,nl`. Running `./setup` interactively asks for them while the value is blank.
-2. Run `./setup`. It adds the subliminal service and starts it.
-3. Run `./subtitles` once to fetch for the videos already in `COMPLETED_DIR`.
+Still stuck? [Open an issue](https://github.com/media-centaur/prowlarr-stack/issues) and include the message you see. Leave out your keys and passwords.
 
-**Turn it off:** clear `SUBTITLE_LANGUAGES` in `.env` and run `./setup`. Subtitles already saved stay where they are.
+## More detail
 
-| What | Behaviour |
-| --- | --- |
-| New downloads | Retried every hour until a subtitle is found or the video is two weeks old, counted from when it landed in `COMPLETED_DIR`. |
-| Videos older than two weeks | Not fetched by the hourly check. Run `./subtitles` to fetch for them. |
-| `./subtitles` | Fetches for every video in `COMPLETED_DIR`, with no age limit. |
-| `./subtitles <path>…` | Fetches only for those files or folders. Paths must be inside `COMPLETED_DIR`; a symlinked `COMPLETED_DIR` works under either name. |
-| Providers | Subliminal's default providers. A provider that errors is skipped for the rest of that run and tried again on the next one. |
-| OpenSubtitles.com | Searched always, but downloads need an account: set `OPENSUBTITLES_USERNAME` and `OPENSUBTITLES_PASSWORD` in `.env` and run `./setup`. Accounts have a daily download limit (VIP raises it); once it is reached, OpenSubtitles is skipped until the next run. |
-| Where subtitles go | Next to the video, owned by the same user as the downloads. This suits a `COMPLETED_DIR` that is your library. If something moves videos out of `COMPLETED_DIR` soon after they land, their subtitles may be fetched late or not at all. |
+| Guide | Covers |
+|---|---|
+| [VPN providers](docs/providers.md) | Getting your key, provider by provider |
+| [Indexers](docs/indexers.md) | Choosing sites, speeding up searches, fixing blocked sites |
+| [Subtitles](docs/subtitles.md) | Languages, accounts, what gets fetched and when |
+| [Configuration](docs/configuration.md) | Storage folders, torrent downloads and the VPN, installing by hand |
+| [Backup & restore](docs/backup.md) | Moving to another computer |
+| [Upgrading](docs/upgrading.md) | Choosing a version, automatic updates, going back |
+| [Architecture](docs/architecture.md) | How it works, for contributors |
 
-`./check` and `./update` verify that subliminal still runs when subtitle fetching is on.
-
-## qBittorrent network routing
-
-`./setup` asks whether qBittorrent should go direct via your ISP (default) or share gluetun's tunnel. Two `.env` keys drive this:
-
-- `QBITTORRENT_USE_VPN=0` (default) — qBT runs on the docker bridge and gets full ISP speed.
-- `QBITTORRENT_USE_VPN=1` — qBT joins gluetun's network namespace; its egress and inbound peer traffic both go through the VPN.
-
-**Direct is recommended.** Three reasons:
-
-1. **Speed.** VPN tunnels add latency and almost always cap bandwidth below your ISP line. qBT at full ISP speed is usually 5–10× faster than over a tunnel.
-2. **Seeding.** Many VPN providers don't forward inbound ports (NordVPN, ProtonVPN free, Surfshark, IVPN, Mullvad since 2023). With qBT tunneled, you can still *connect* to peers but they can't connect back — seeding becomes outgoing-only and tracker stats stay near zero. AirVPN supports PF natively; ProtonVPN paid and Windscribe paid support it on opt-in. See [docs/providers.md](docs/providers.md) for a per-provider table.
-3. **Indexer cover is independent.** Your Prowlarr indexer browsing is hidden by gluetun *regardless* of qBT's routing. The thing your ISP can fingerprint — what trackers you're searching — is already covered.
-
-**Opt into tunneled mode** if you specifically need qBT's IP hidden from peers and you accept the speed/seeding hit. Setup writes the right `COMPOSE_FILE` overlay (`docker-compose.qbt-vpn.yml`) so docker compose picks it up automatically. Switch any time with `./setup --reconfigure`.
-
-`./check` knows which mode you're in and inverts its assertion accordingly: in direct mode it requires the prowlarr and qbittorrent IPs to *differ*; in tunneled mode it requires them to *match*.
-
-**When the tunnel drops.** With qBittorrent tunneled, a dropped tunnel cuts it off from every peer while its web UI still answers, so its torrents look stalled rather than disconnected. The stack therefore stops qBittorrent while the tunnel is unhealthy and starts it when the tunnel is healthy again (`prowlarr-stack-tunnel-watch.service`, installed by `./setup` only in this arrangement). Media Centaur then reports the download client as unreachable instead of replacing releases it takes for dead. A qBittorrent you stopped by hand is started again the next time the tunnel recovers. `journalctl --user -u prowlarr-stack-tunnel-watch` shows each stop and start.
-
-## Something broken?
-
-- **Installer stopped with a precise error** — fix what it named, re-run `./setup`. It's safe to re-run.
-- **`./check` says isolation failed** — `docker logs gluetun` will tell you why; usually a wrong credential.
-- **Containers not responding** — `./scripts/restart`.
-
-## Try it with freely-licensed content
-
-If you want to test that everything works end-to-end without needing your own indexers first, public sources of openly-licensed torrents include:
-
-- [Internet Archive](https://archive.org) — vast catalog of public-domain films, books, and music
-- [Academic Torrents](https://academictorrents.com) — research datasets
-- [Blender Open Movies](https://studio.blender.org/films/) — Big Buck Bunny, Sintel, Tears of Steel, and more
-
-## Supported VPN providers
-
-Built-in guidance for: NordVPN, ProtonVPN, Mullvad, Surfshark, IVPN, AirVPN, Windscribe.
-
-Any other [gluetun-supported](https://github.com/qdm12/gluetun) WireGuard provider works too — the installer accepts the provider's slug and asks for whichever credentials that provider needs.
-
-Details and per-provider extraction steps: [docs/providers.md](docs/providers.md).
-
-## How it works under the hood
-
-For the network topology, kill-switch semantics, file layout, and contributor docs: [docs/architecture.md](docs/architecture.md).
-
+The stack is built from [Prowlarr](https://prowlarr.com), [qBittorrent](https://www.qbittorrent.org), [SABnzbd](https://sabnzbd.org), [gluetun](https://github.com/qdm12/gluetun), [Byparr](https://github.com/ThePhaseless/Byparr) and [subliminal](https://github.com/Diaoul/subliminal).
