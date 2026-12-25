@@ -70,9 +70,3 @@ test_the_watch_starting_on_a_healthy_tunnel_starts_qbittorrent() {
 test_the_watch_starting_on_a_tunnel_still_coming_up_waits() {
   [[ "$(_run_finding starting)" == "" ]]
 }
-
-test_the_unit_is_wanted_only_for_a_tunneled_qbittorrent() {
-  tunnel_watch_wanted "mullvad" 1
-  refute tunnel_watch_wanted "mullvad" 0
-  refute tunnel_watch_wanted "" 0
-}

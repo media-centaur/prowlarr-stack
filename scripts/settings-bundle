@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -28,7 +29,8 @@ BUNDLE_FORMAT = 1
 ENV_KEYS = [
     "DOWNLOADS_DIR",
     "COMPLETED_DIR",
-    "ALLOW_NON_MOUNTPOINT",
+    "DOWNLOADS_DRIVE",
+    "COMPLETED_DRIVE",
     "USENET_SERVER_HOST",
     "USENET_SERVER_USERNAME",
     "USENET_SERVER_PASSWORD",
@@ -69,8 +71,10 @@ def read_env(path: Path) -> dict[str, str]:
             continue
         key, _, value = line.partition("=")
         value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1].replace('\\"', '"')
+        if len(value) >= 2 and value[0] == value[-1] == "'":
+            value = value[1:-1]
+        elif len(value) >= 2 and value[0] == value[-1] == '"':
+            value = re.sub(r'\\([\\"$])', r"\1", value[1:-1])
         out[key.strip()] = value
     return out
 
@@ -140,8 +144,8 @@ def export_sab(ini: Path) -> str:
 def set_env_value(path: Path, key: str, value: str) -> None:
     """Set one key, preserving every other line. Mirrors write_env_value."""
     quoted = value
-    if value == "" or any(c in value for c in ' \t"\'$\\'):
-        quoted = '"' + value.replace('"', '\\"') + '"'
+    if value == "" or any(c in value for c in ' \t"\'$\\#'):
+        quoted = '"' + re.sub(r'([\\"$])', r"\\\1", value) + '"'
     lines = path.read_text().splitlines() if path.is_file() else []
     for i, line in enumerate(lines):
         if line.split("=", 1)[0].strip() == key:

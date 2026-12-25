@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/release-checks — runs all release-gate checks: shellcheck on every
-# bash file, validate docker-compose.yml, run the bash test suite.
+# scripts/release-checks — runs all release-gate checks: shellcheck, the Go
+# program's tests and build, docker-compose.yml, the bash test suite.
 #
 # Used by CI (.github/workflows/ci.yml + release.yml) and by the maintainer
 # locally before tagging a release. Idempotent and safe to re-run.
@@ -22,12 +22,11 @@ if ! command -v shellcheck >/dev/null 2>&1; then
   printf "       %s\n" "CI installs shellcheck explicitly, so this is only informational locally."
 else
   # Files with executables. Library files use -s bash since they have no shebang.
-  # All bash scripts. set-qbt-password is python, not bash, so excluded.
   bash_scripts=(
-    install.sh setup check update install uninstall backup restore subtitles
+    install.sh setup check update uninstall backup restore subtitles
     scripts/subtitle-fetch
-    scripts/bump-images scripts/patch-prowlarr-db scripts/patch-prowlarr-sab scripts/test
-    scripts/start scripts/stop scripts/restart scripts/wait-for-mount
+    scripts/bump-images scripts/test scripts/run scripts/build scripts/build-release
+    scripts/start scripts/stop scripts/restart scripts/tunnel-watch
     scripts/release-checks scripts/run-migrations
     scripts/tag-cf-indexers scripts/tag-vpn-indexers scripts/ship scripts/install-check
     tests/lib/fake_stack
@@ -58,6 +57,14 @@ else
   fi
 fi
 
+# --- the program ---
+section "go"
+unformatted=$(gofmt -l cmd internal)
+if [[ -z "$unformatted" ]]; then pass "gofmt"; else fail "gofmt: $unformatted"; fi
+if go vet ./...; then pass "go vet"; else fail "go vet"; fi
+if go test ./...; then pass "go test"; else fail "go test"; fi
+if scripts/build; then pass "builds for every processor"; else fail "build"; fi
+
 # --- docker compose validate ---
 section "docker compose config"
 tmp_env=$(mktemp)
@@ -65,11 +72,10 @@ trap 'rm -f "$tmp_env"' EXIT
 cat > "$tmp_env" <<'EOF'
 VPN_SERVICE_PROVIDER=nordvpn
 WIREGUARD_PRIVATE_KEY=aGVsbG8xMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ1Njc4OTA=
-WIREGUARD_ADDRESSES=
-WIREGUARD_PRESHARED_KEY=
 SERVER_COUNTRIES=Netherlands
 LAN_SUBNET=192.168.1.0/24
-HOST_LAN_IP=192.168.1.10
+DOWNLOADS_DIR=/mnt/videos/downloads
+COMPLETED_DIR=/mnt/videos/completed
 EOF
 if docker compose --env-file "$tmp_env" config >/dev/null 2>&1; then
   pass "docker-compose.yml validates"

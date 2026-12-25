@@ -72,7 +72,7 @@ done
 for required in docker-compose.yml setup scripts/lib/common; do
   [[ -e "$required" ]] || die "./backup must run from a prowlarr-stack install dir (missing: $required)"
 done
-[[ -f .env ]] || die ".env not found — there's nothing to back up; run ./install first"
+[[ -f .env ]] || die ".env not found — there's nothing to back up; run ./setup first"
 [[ -d config ]] || die "config/ not found — there's nothing to back up; run ./setup first"
 if [[ $SETTINGS_ONLY -eq 1 ]]; then
   [[ -x scripts/settings-bundle ]] || die "scripts/settings-bundle not found — required for --settings-only"

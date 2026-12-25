@@ -121,12 +121,12 @@ test_archive_contract_wants_every_entry_point_executable() {
   # run-migrations and (on rollback) restore. A non-executable one breaks every
   # user's upgrade at the same time.
   local root; root=$(mktemp -d)
-  for f in setup check update backup restore uninstall scripts/run-migrations; do
+  for f in setup check update backup restore uninstall scripts/run-migrations scripts/run; do
     mkdir -p "$root/$(dirname "$f")"; printf '#!/bin/sh\n' > "$root/$f"; chmod +x "$root/$f"
   done
   printf '' > "$root/scripts/lib_common_placeholder"; mkdir -p "$root/scripts/lib"; printf '' > "$root/scripts/lib/common"
   check_archive_contract "$root"
-  chmod -x "$root/scripts/run-migrations"
+  chmod -x "$root/scripts/run-migrations scripts/run"
   refute check_archive_contract "$root" 2>/dev/null
   rm -rf "$root"
 }

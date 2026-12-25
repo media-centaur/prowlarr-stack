@@ -133,7 +133,7 @@ fetch_release() {
   local base="https://github.com/$REPO_SLUG/releases/download/${version}"
 
   log_phase "downloading $version"
-  run curl -fsSL --max-time 60 -o "$tmp/$tarball" "$base/$tarball" || die "could not download $version — nothing was changed"
+  run curl -fsSL --max-time 1800 -o "$tmp/$tarball" "$base/$tarball" || die "could not download $version — nothing was changed"
   run curl -fsSL --max-time 30 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || die "could not download $version — nothing was changed"
 
   log_phase "verifying download"
@@ -176,7 +176,6 @@ install_release() {
   if [[ $DRY_RUN -eq 0 ]]; then
     clear_code || return 1
     cp -a "$tmp/prowlarr-stack-$version/." ./ || return 1
-    write_manifest "$(pwd)" "$version" || return 1
   fi
 
   log_phase "re-running setup (non-interactive)"
@@ -304,6 +303,7 @@ dev_mode_update() {
     log_ok "source" "up to date"
 
     log_phase "re-running setup (non-interactive)"
+    run scripts/build
     run ./setup --non-interactive
   fi
 

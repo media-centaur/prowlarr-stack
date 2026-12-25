@@ -34,7 +34,7 @@ REPO_SLUG="media-centaur/prowlarr-stack"
 # Entry points the previous release's ./update runs after swapping the new code
 # in: setup, run-migrations, check on every upgrade; restore (and backup, which
 # it calls) on rollback; uninstall is what the README tells users to run.
-ARCHIVE_ENTRY_POINTS=(setup check update backup restore uninstall scripts/run-migrations)
+ARCHIVE_ENTRY_POINTS=(setup check update backup restore uninstall scripts/run-migrations scripts/run)
 
 # defaults/ files ./setup refreshes on every run. Every other seed copies only
 # when the destination is absent, so existing installs never receive a change.

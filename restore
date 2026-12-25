@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Restore a prowlarr-stack install from a tarball produced by ./backup.
 #
-# Flow: validate tarball → snapshot existing .env/config → extract → scrub
-# machine-specific LAN keys → setup --non-interactive (re-detects LAN,
-# re-patches prowlarr.db with the new HOST_LAN_IP, re-hashes the qBT
-# password) → start stack → verify isolation.
+# Flow: validate tarball → snapshot existing .env/config → extract →
+# ./setup --non-interactive, which works out this machine's own values and
+# starts and checks the stack.
 #
 # --settings-only restores a tarball produced by ./backup --settings-only
 # instead: extract → scripts/settings-bundle import (merges storage paths,
 # usenet account, indexer definitions, SABnzbd settings into THIS install,
 # upserting rather than replacing) → setup --non-interactive. It skips the
-# full-replace path, the LAN-key scrubbing, and the pre-restore snapshot —
+# full-replace path and the pre-restore snapshot —
 # a merge replaces nothing that would need rolling back.
 #
 # Usage:
@@ -225,26 +224,11 @@ else
   fi
   cp -a "$TMPDIR_RESTORE/config" .
   log_ok "config/" "extracted"
-
-  # --- Scrub machine-specific LAN keys so setup re-detects them ---
-  log_phase "rewriting machine-specific values"
-  # write_env_value with empty value is treated by setup as absent, triggering
-  # the auto-detect branch in setup.sh:119-149.
-  write_env_value .env HOST_LAN_IP ""
-  write_env_value .env LAN_SUBNET ""
-  log_ok "HOST_LAN_IP / LAN_SUBNET" "cleared (will auto-detect on this machine)"
 fi
 
 # --- Re-run setup non-interactively ---
 log_phase "re-running setup"
 ./setup --non-interactive
-
-# --- Refresh MANIFEST so it reflects this machine's state ---
-if [[ -f .version ]]; then
-  log_phase "refreshing MANIFEST"
-  write_manifest "$(pwd)" "$(cat .version)"
-  log_ok "MANIFEST" "refreshed"
-fi
 
 # --- Cleanup snapshots if the user opted out ---
 # Nothing to clean for --settings-only: no snapshot was ever taken.

@@ -1,236 +1,110 @@
-#!/usr/bin/env bash
-# prowlarr-stack bootstrap installer.
-# Audit with:  curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | less
+#!/bin/sh
+# Installs prowlarr-stack: downloads a release, verifies it, unpacks it into
+# ~/prowlarr-stack and starts its setup, which asks the questions.
 #
-# Flow: prereq check → resolve latest release → download tarball + SHA256SUMS →
-#       verify → validate archive safety → extract → exec ./install.
+#   curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | sh
 set -eu
 
-REPO="media-centaur/prowlarr-stack"
-API_ROOT="https://api.github.com/repos/$REPO/releases"
-DL_ROOT="https://github.com/$REPO/releases/download"
-DEFAULT_DIR="$HOME/prowlarr-stack"
+usage() {
+  cat <<'HELP'
+Usage: sh install.sh [options]
+   or: curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | sh -s -- [options]
 
-DIR=""
-VERSION=""
-YES=0
-FORCE=0
-RESTORE_FILE=""
-
-# --- flag parsing ---
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --dir=*) DIR="${1#--dir=}"; shift ;;
-    --dir) DIR="${2:-}"; shift 2 ;;
-    --version=*) VERSION="${1#--version=}"; shift ;;
-    --version) VERSION="${2:-}"; shift 2 ;;
-    --yes) YES=1; shift ;;
-    --force) FORCE=1; shift ;;
-    --restore=*) RESTORE_FILE="${1#--restore=}"; shift ;;
-    --restore) RESTORE_FILE="${2:-}"; shift 2 ;;
-    -h|--help)
-      cat <<HELP
-Usage: curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sh [OPTIONS]
-   or: sh install.sh [OPTIONS]
-
-Options:
-  --dir PATH           install directory (skips the prompt below; default: \$HOME/prowlarr-stack)
-  --version vX.Y.Z     install a specific release (default: latest)
-  --yes                skip all prompts (uses default install dir; for non-interactive runs)
-  --force              install even if target dir exists (replaces it)
-  --restore PATH       restore from a backup tarball produced by ./backup
-                       (skips interactive setup; reproduces the source install)
-  -h | --help          this text
-
-Interactive prompt:
-  When run interactively (no --dir, no --yes, no --restore, and a controlling
-  terminal is available), the bootstrap asks for the install directory after
-  resolving the release version. Press Enter to accept the default
-  \$HOME/prowlarr-stack, or type any other absolute path. Tilde (~/foo) is
-  expanded.
-
-Env vars:
-  PROWLARR_STACK_DIR    same as --dir (sets the install dir without a prompt)
+  --dir FOLDER      install here instead of ~/prowlarr-stack
+  --version vX.Y.Z  install this release instead of the newest
+  --answers FILE    ask nothing: use the answers in FILE (see .env.example)
+  --restore FILE    ask nothing: install from a backup made by ./backup
 HELP
-      exit 0
-      ;;
-    *) echo "error: unknown flag: $1 (try --help)" >&2; exit 1 ;;
-  esac
-done
-
-# If --dir wasn't given, fall back to PROWLARR_STACK_DIR env var. If neither
-# is set, DIR stays empty here and the interactive prompt below picks it up.
-if [ -z "$DIR" ] && [ -n "${PROWLARR_STACK_DIR:-}" ]; then
-  DIR="$PROWLARR_STACK_DIR"
-fi
-
-# Validate --restore early so we don't bother downloading + extracting if
-# the file isn't there. Resolve to an absolute path because we may cd later.
-if [ -n "$RESTORE_FILE" ]; then
-  if [ ! -f "$RESTORE_FILE" ]; then
-    echo "error: --restore file not found: $RESTORE_FILE" >&2
-    exit 1
-  fi
-  if [ ! -r "$RESTORE_FILE" ]; then
-    echo "error: --restore file not readable: $RESTORE_FILE" >&2
-    exit 1
-  fi
-  RESTORE_FILE=$(readlink -f "$RESTORE_FILE")
-fi
-
-# --- tiny logger ---
-info() { printf '  %s\n' "$1"; }
-ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-fail() { printf '  \033[31m✗\033[0m %s\n' "$1" >&2; }
-die()  { printf '\033[31merror:\033[0m %s\n' "$1" >&2; exit 1; }
-
-printf '\n\033[1mprowlarr-stack bootstrap\033[0m\n'
-
-# --- prereq check ---
-info "checking prerequisites..."
-for cmd in curl tar sha256sum docker findmnt; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    die "$cmd is required but not installed"
-  fi
-done
-if ! docker compose version >/dev/null 2>&1; then
-  die "docker compose plugin not installed (try: pacman -S docker-compose or apt install docker-compose-plugin)"
-fi
-if ! command -v sqlite3 >/dev/null 2>&1; then
-  die "sqlite3 not installed (try: pacman -S sqlite or apt install sqlite3)"
-fi
-if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user --version >/dev/null 2>&1; then
-  die "systemctl --user must work (the installer enables a user-scope unit for autostart on reboot)"
-fi
-ok "docker, compose, sqlite3, curl, tar, sha256sum, findmnt, systemctl --user"
-
-# --- resolve release ---
-resolve_release() {
-  if [ -n "$VERSION" ]; then
-    printf '%s' "$VERSION"
-    return 0
-  fi
-  delay=2
-  body=""
-  for _ in 1 2 3; do
-    if body=$(curl -fsSL --max-time 10 "$API_ROOT/latest" 2>/dev/null); then
-      break
-    fi
-    sleep "$delay"
-    delay=$((delay * 2))
-  done
-  [ -n "$body" ] || die "could not reach GitHub API at $API_ROOT/latest"
-  tag=$(printf '%s' "$body" | awk -F'"' '/"tag_name":/ {print $4; exit}')
-  [ -n "$tag" ] || die "unexpected GitHub API response (no tag_name)"
-  printf '%s' "$tag"
 }
 
-info "resolving release..."
-TAG=$(resolve_release)
-ok "release: $TAG"
-printf '\n\033[1m\033[36mInstalling prowlarr-stack %s\033[0m\n\n' "$TAG"
+die() { printf 'error: %s\n' "$1" >&2; exit 1; }
 
-# --- prompt for install dir if not specified ---
-# Asked AFTER the version banner (so the user knows what they're about to
-# install) and BEFORE the existence check + download (so picking a different
-# path doesn't waste a download). Skipped when:
-#   - --dir or PROWLARR_STACK_DIR was set (user already chose)
-#   - --yes (non-interactive)
-#   - --restore (non-interactive)
-#   - no controlling terminal (curl-piped without a tty available)
-if [ -z "$DIR" ] && [ "$YES" -eq 0 ] && [ -z "$RESTORE_FILE" ] && { [ -t 0 ] || [ -e /dev/tty ]; }; then
-  default_dir="$DEFAULT_DIR"
-  info "install location"
-  info "  this dir holds the stack's config, scripts, and .env (chmod 600)"
-  info "  press Enter to accept the default, or type another absolute path"
-  printf '  install dir [%s]: ' "$default_dir"
-  if [ -t 0 ]; then
-    IFS= read -r answer
-  else
-    IFS= read -r answer < /dev/tty
+readable() {
+  { [ -f "$1" ] && [ -r "$1" ]; } || die "there is no file at $1 that this account can read"
+  readlink -f "$1"
+}
+
+# Everything runs from here, so that a download that breaks off halfway runs
+# nothing.
+main() {
+  releases="https://github.com/media-centaur/prowlarr-stack/releases"
+  dir="$HOME/prowlarr-stack" version="" answers="" backup=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h | --help) usage; exit 0 ;;
+      --dir | --version | --answers | --restore) [ $# -ge 2 ] || die "$1 needs a value" ;;
+      *) usage >&2; die "unknown option $1" ;;
+    esac
+    case "$1" in
+      --dir) dir="$2" ;;
+      --version) version="$2" ;;
+      --answers) answers=$(readable "$2") ;;
+      --restore) backup=$(readable "$2") ;;
+    esac
+    shift 2
+  done
+  case "$dir" in /*) ;; *) dir="$(pwd)/$dir" ;; esac
+  [ -z "$answers" ] || [ -z "$backup" ] || die "use --answers or --restore, not both"
+
+  if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    die "run this without sudo: the stack belongs to your own account"
   fi
-  [ -z "$answer" ] && answer="$default_dir"
-  # Expand a leading ~ since `read -r` doesn't do it. Backslash-escape the
-  # tildes so shellcheck doesn't think we meant them to expand (SC2088).
-  case "$answer" in
-    \~) answer="$HOME" ;;
-    \~/*) answer="$HOME/${answer#\~/}" ;;
+  [ "$(uname -s)" = Linux ] || die "the stack runs on Linux only"
+  case "$(uname -m)" in
+    x86_64 | amd64 | aarch64 | arm64) ;;
+    *) die "there is no version for this processor ($(uname -m))" ;;
   esac
-  case "$answer" in
-    /*) ;;
-    *) die "install dir must be an absolute path (got: $answer)" ;;
-  esac
-  DIR="$answer"
-fi
-# Fallback for non-interactive runs where DIR is still unset.
-[ -z "$DIR" ] && DIR="$DEFAULT_DIR"
+  for tool in curl tar sha256sum; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is missing. Install it with your system's package manager"
+  done
 
-# --- install dir existence check ---
-# Done AFTER the prompt so an interactive user can pick a different path
-# rather than getting kicked out at "$DIR already exists".
-if [ -e "$DIR" ] && [ "$FORCE" -ne 1 ]; then
-  die "$DIR already exists. Run '$DIR/update' to upgrade, or pass --force to reinstall, or pick another path."
-fi
-if [ -e "$DIR" ] && [ "$FORCE" -eq 1 ]; then
-  info "removing existing $DIR (--force)"
-  rm -rf "$DIR"
-fi
+  if [ -e "$dir" ]; then
+    [ -x "$dir/setup" ] || die "$dir already exists and holds something else. Choose another folder with --dir"
+    [ -z "$answers$backup" ] || die "the stack is already installed in $dir"
+    [ -x "$dir/scripts/run" ] || die "an older version is installed in $dir. Update it with: $dir/update"
+    begin "$dir"
+  fi
 
-TARBALL="prowlarr-stack-${TAG}.tar.gz"
-URL_TAR="$DL_ROOT/$TAG/$TARBALL"
-URL_SUM="$DL_ROOT/$TAG/SHA256SUMS"
+  printf '\nDownloading prowlarr-stack\n'
+  if [ -z "$version" ]; then
+    latest=$(curl -fsSLI --retry 3 --max-time 30 -o /dev/null -w '%{url_effective}' "$releases/latest") ||
+      die "github.com can't be reached. Check your internet connection and try again"
+    version="${latest##*/}"
+  fi
+  name="prowlarr-stack-$version"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  trap 'exit 130' INT TERM
+  for file in "$name.tar.gz" SHA256SUMS; do
+    curl -fsSL --retry 3 --connect-timeout 30 --max-time 1800 -o "$work/$file" "$releases/download/$version/$file" ||
+      die "$file of $version can't be downloaded. Check your internet connection and try again"
+  done
+  (cd "$work" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || die "the download is damaged. Try again"
+  tar tzf "$work/$name.tar.gz" | awk -v p="$name/" 'index($0, p) != 1 || /\.\./ { bad = 1 } END { exit bad }' ||
+    die "the download contains files it shouldn't, so nothing was installed"
+  tar xzf "$work/$name.tar.gz" -C "$work"
+  [ -x "$work/$name/scripts/run" ] ||
+    die "$version is older than this installer. If a new release came out just now, try again in a few minutes"
+  mkdir -p "$(dirname "$dir")"
+  mv "$work/$name" "$dir"
+  rm -rf "$work"
 
-# --- tempdir with cleanup ---
-TMPDIR_BS=$(mktemp -d)
-cleanup() { rm -rf "$TMPDIR_BS"; }
-trap cleanup EXIT INT TERM
+  cd "$dir"
+  if [ -n "$backup" ]; then
+    exec ./restore "$backup" --yes
+  elif [ -n "$answers" ]; then
+    (umask 077 && cp "$answers" .env && chmod 600 .env)
+    exec ./setup --non-interactive
+  fi
+  begin "$dir"
+}
 
-# --- download ---
-info "downloading tarball and SHA256SUMS..."
-curl -fsSL --max-time 60 -o "$TMPDIR_BS/$TARBALL" "$URL_TAR" || die "failed to download $URL_TAR"
-curl -fsSL --max-time 30 -o "$TMPDIR_BS/SHA256SUMS" "$URL_SUM" || die "failed to download $URL_SUM"
-ok "downloaded"
+# begin <folder> — starts the conversation. Piped into sh, this script's own
+# input is the pipe, so the questions need the terminal itself.
+begin() {
+  cd "$1"
+  if [ ! -t 0 ] && (: < /dev/tty) 2>/dev/null; then exec ./setup < /dev/tty; fi
+  exec ./setup
+}
 
-# --- verify ---
-info "verifying checksum..."
-(cd "$TMPDIR_BS" && sha256sum -c SHA256SUMS >/dev/null) || die "checksum mismatch — refusing to extract"
-ok "checksum verified"
-
-# --- validate archive safety ---
-info "validating archive contents..."
-bad=$(tar tzf "$TMPDIR_BS/$TARBALL" | awk -v p="prowlarr-stack-${TAG}/" '
-  /^\// { print "absolute path: "$0; exit }
-  /\.\./ { print "parent-ref:    "$0; exit }
-  $0 !~ "^"p { print "bad prefix:    "$0; exit }
-  { next }
-')
-[ -z "$bad" ] || die "tarball rejected: $bad"
-ok "archive safe"
-
-# --- extract ---
-info "extracting to $DIR..."
-DIR_PARENT=$(dirname "$DIR")
-mkdir -p "$DIR_PARENT"
-tar xzf "$TMPDIR_BS/$TARBALL" -C "$DIR_PARENT"
-mv "$DIR_PARENT/prowlarr-stack-${TAG}" "$DIR"
-ok "extracted"
-
-# --- write .version (belt + suspenders; release.yml also embeds it) ---
-printf '%s\n' "$TAG" > "$DIR/.version"
-
-# --- handoff ---
-info "handing off to tarball's ./install for interactive configuration..."
-cd "$DIR"
-if [ -n "$RESTORE_FILE" ]; then
-  # Restore mode is non-interactive (./restore --yes), so /dev/tty doesn't matter.
-  exec ./install --restore "$RESTORE_FILE"
-elif [ "$YES" -eq 1 ]; then
-  exec ./install --non-interactive
-elif [ ! -t 0 ] && [ -e /dev/tty ]; then
-  # Invoked via `curl … | sh`: stdin is the curl pipe (now closed), which
-  # would EOF the first interactive prompt and exit. Reattach to the
-  # controlling terminal so prompts work.
-  exec ./install < /dev/tty
-else
-  exec ./install
-fi
+main "$@"

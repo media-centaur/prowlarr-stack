@@ -150,22 +150,6 @@ test_restore_rejects_unknown_schema() {
   rm -rf "$tmp"
 }
 
-test_restore_scrubs_lan_keys() {
-  local tmp; tmp=$(mktemp -d)
-  _make_fake_install "$tmp/install"
-  _make_happy_backup "$tmp/backup.tar.gz"
-  ( cd "$tmp/install" && ./restore "$tmp/backup.tar.gz" --yes >/dev/null 2>&1 )
-  # After scrub, both keys should be present-but-empty (write_env_value with
-  # empty value produces KEY="" — read_env_value returns empty string).
-  source "$REPO_ROOT/scripts/lib/common"
-  local ip subnet
-  ip=$(read_env_value "$tmp/install/.env" HOST_LAN_IP)
-  subnet=$(read_env_value "$tmp/install/.env" LAN_SUBNET)
-  [[ -z "$ip" ]]
-  [[ -z "$subnet" ]]
-  rm -rf "$tmp"
-}
-
 test_restore_replaces_env_and_config_with_backup_contents() {
   local tmp; tmp=$(mktemp -d)
   _make_fake_install "$tmp/install"

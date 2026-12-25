@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# scripts/build [folder] — builds the program for every supported processor
+# into <folder>/bin (default: this checkout's own).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="${1:-.}/bin"
+mkdir -p "$out"
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+    go build -trimpath -ldflags='-s -w' -o "$out/prowlarr-stack-linux-$arch" ./cmd/prowlarr-stack
+done

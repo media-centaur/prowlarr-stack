@@ -1,0 +1,13 @@
+#!/bin/sh
+# scripts/run <command> [arguments] — runs the program for this processor, from
+# the installation's folder.
+set -eu
+cd "$(dirname "$0")/.."
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) echo "error: there is no version for this processor ($(uname -m))" >&2; exit 1 ;;
+esac
+program="bin/prowlarr-stack-linux-$arch"
+[ -x "$program" ] || { echo "error: $program is missing. In a source checkout, run scripts/build" >&2; exit 1; }
+exec "$program" "$@"

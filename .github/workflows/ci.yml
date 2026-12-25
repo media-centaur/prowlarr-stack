@@ -9,11 +9,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
       - name: Install shellcheck + sqlite3
         run: sudo apt-get update && sudo apt-get install -y shellcheck sqlite3
 
-      - name: Run release checks (shellcheck + compose validate + bash tests)
+      - name: Run release checks (shellcheck, Go, compose, bash tests)
         run: ./scripts/release-checks
 
   # A real install, update and rollback on a clean machine.
@@ -22,8 +25,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
-      # The containers run as uid 1000; the runner's own user may not be.
+      # The last release only works for uid 1000; the runner's own user may not be.
       - name: Create a uid 1000 user with a systemd session
         run: |
           set -euo pipefail
@@ -37,7 +43,7 @@ jobs:
 
       - name: Install, update and roll back
         run: |
-          sudo -iu stack env CI=true XDG_RUNTIME_DIR=/run/user/1000 \
+          sudo -iu stack env CI=true PATH="$PATH" XDG_RUNTIME_DIR=/run/user/1000 \
             DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
             /home/stack/repo/scripts/install-check
 

@@ -7,21 +7,25 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     environment:
-      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER}
+      - VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER:-}
       - VPN_TYPE=wireguard
-      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY:-}
       - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES:-}
       - WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY:-}
-      - SERVER_COUNTRIES=${SERVER_COUNTRIES}
-      - FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET}
+      # Only for VPN_SERVICE_PROVIDER=custom, a server given by address.
+      - WIREGUARD_ENDPOINT_IP=${WIREGUARD_ENDPOINT_IP:-}
+      - WIREGUARD_ENDPOINT_PORT=${WIREGUARD_ENDPOINT_PORT:-}
+      - WIREGUARD_PUBLIC_KEY=${WIREGUARD_PUBLIC_KEY:-}
+      # Where the servers are. Windscribe's have a region, the others' a country.
+      - SERVER_COUNTRIES=${SERVER_COUNTRIES:-}
+      - SERVER_REGIONS=${SERVER_REGIONS:-}
+      - FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET:-}
       # Exposes the tunnel as a proxy on 8888 for Prowlarr's `vpn`-tagged
       # indexers. Bridge-only: never published to the host. Verified that
       # gluetun's firewall accepts bridge-inbound here without
       # FIREWALL_INPUT_PORTS.
       - HTTPPROXY=on
-      - TZ=Europe/Amsterdam
-    ports:
-      - "8191:8191"   # byparr solver (netns-shared)
+      - TZ=${TZ:-Etc/UTC}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "--timeout=10", "https://api.ipify.org"]
       interval: 30s
@@ -34,11 +38,11 @@ services:
     image: linuxserver/prowlarr:2.6.5.5623-ls163
     container_name: prowlarr
     ports:
-      - "9696:9696"
+      - "${PROWLARR_PORT:-9696}:9696"
     environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Amsterdam
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Etc/UTC}
     volumes:
       - ./config/prowlarr:/config
     restart: "no"
@@ -60,21 +64,23 @@ services:
       gluetun:
         condition: service_healthy
     environment:
-      - TZ=Europe/Amsterdam
+      - TZ=${TZ:-Etc/UTC}
     restart: "no"
 
   qbittorrent:
     image: linuxserver/qbittorrent:5.2.4_v2.0.15-ls480
     container_name: qbittorrent
     environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Amsterdam
-      - WEBUI_PORT=8080
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Etc/UTC}
+      - WEBUI_PORT=${QBITTORRENT_PORT:-8080}
     ports:
-      - "8080:8080"
-      - "6881:6881"
-      - "6881:6881/udp"
+      # Both sides are the same number: qBittorrent refuses a page address with
+      # another port than its own, and tells other people this port.
+      - "${QBITTORRENT_PORT:-8080}:${QBITTORRENT_PORT:-8080}"
+      - "${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}"
+      - "${TORRENT_PORT:-6881}:${TORRENT_PORT:-6881}/udp"
     volumes:
       - ./config/qbittorrent:/config
       - ${DOWNLOADS_DIR:-/mnt/videos/downloads}:/downloads
@@ -90,11 +96,11 @@ services:
     image: linuxserver/sabnzbd:5.1.3-ls276
     container_name: sabnzbd
     environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Amsterdam
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Etc/UTC}
     ports:
-      - "8085:8080"
+      - "${SABNZBD_PORT:-8085}:8080"
     volumes:
       - ./config/sabnzbd:/config
       - ${DOWNLOADS_DIR:-/mnt/videos/downloads}:/downloads
@@ -112,7 +118,7 @@ services:
     image: ghcr.io/diaoul/subliminal:2.8.0
     container_name: subliminal
     profiles: ["subtitles"]
-    user: "1000:1000"
+    user: "${PUID:-1000}:${PGID:-1000}"
     entrypoint: ["/stack/subtitle-fetch", "sweep"]
     environment:
       - HOME=/cache
@@ -121,7 +127,7 @@ services:
       # downloads need a login; subliminal reads these natively.
       - SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_USERNAME=${OPENSUBTITLES_USERNAME:-}
       - SUBLIMINAL_PROVIDER_OPENSUBTITLESCOM_PASSWORD=${OPENSUBTITLES_PASSWORD:-}
-      - TZ=Europe/Amsterdam
+      - TZ=${TZ:-Etc/UTC}
     volumes:
       - ./config/subliminal:/cache
       - ./scripts/subtitle-fetch:/stack/subtitle-fetch:ro

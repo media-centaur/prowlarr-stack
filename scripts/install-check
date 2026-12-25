@@ -15,7 +15,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-REPO=$(pwd)
 STACK="$HOME/prowlarr-stack"
 WORK=$(mktemp -d)
 CANDIDATE=v99.0.0
@@ -32,27 +31,18 @@ fail() { echo "FAILED: $1" >&2; exit 1; }
 
 mkdir -p "$WORK/releases" "$WORK/bin"
 
-# publish <version> <dir> — packs <dir> the way release.yml does.
-publish() {
-  local version="$1" dir="$2" out="$WORK/releases/$1"
-  mkdir -p "$out"
-  echo "$version" > "$dir/.version"
-  tar czf "$out/prowlarr-stack-$version.tar.gz" -C "$(dirname "$dir")" "$(basename "$dir")"
-  (cd "$out" && sha256sum "prowlarr-stack-$version.tar.gz" > SHA256SUMS)
-}
+scripts/build-release "$CANDIDATE" "$WORK/releases/$CANDIDATE"
 
-export_code() {
-  mkdir -p "$1"
-  git -C "$REPO" archive --format=tar HEAD | tar -x -C "$1"
-}
+# The same, with a setup that fails.
+mkdir -p "$WORK/releases/$BROKEN"
+tar xzf "$WORK/releases/$CANDIDATE/prowlarr-stack-$CANDIDATE.tar.gz" -C "$WORK"
+mv "$WORK/prowlarr-stack-$CANDIDATE" "$WORK/prowlarr-stack-$BROKEN"
+echo "$BROKEN" > "$WORK/prowlarr-stack-$BROKEN/.version"
+printf '#!/bin/sh\necho "broken on purpose"; exit 1\n' > "$WORK/prowlarr-stack-$BROKEN/setup"
+tar czf "$WORK/releases/$BROKEN/prowlarr-stack-$BROKEN.tar.gz" -C "$WORK" "prowlarr-stack-$BROKEN"
+(cd "$WORK/releases/$BROKEN" && sha256sum ./*.tar.gz > SHA256SUMS)
 
-export_code "$WORK/build/prowlarr-stack-$CANDIDATE"
-publish "$CANDIDATE" "$WORK/build/prowlarr-stack-$CANDIDATE"
-export_code "$WORK/build/prowlarr-stack-$BROKEN"
-printf '#!/usr/bin/env bash\necho "broken on purpose"; exit 1\n' > "$WORK/build/prowlarr-stack-$BROKEN/setup"
-publish "$BROKEN" "$WORK/build/prowlarr-stack-$BROKEN"
-
-# ./update downloads from GitHub. Answer for the two versions made here; pass
+# install.sh and ./update download from GitHub. Answer for the two versions made here; pass
 # every other request through.
 REAL_CURL=$(command -v curl)
 cat > "$WORK/bin/curl" <<SHIM
@@ -70,21 +60,10 @@ export PATH="$WORK/bin:$PATH"
 
 # --- helpers --------------------------------------------------------------
 
-answers() {
-  mkdir -p "$HOME/media/downloads" "$HOME/media/completed"
-  cat > "$STACK/.env" <<ENV
+cat > "$WORK/answers.env" <<ENV
 DOWNLOADS_DIR=$HOME/media/downloads
 COMPLETED_DIR=$HOME/media/completed
-ALLOW_NON_MOUNTPOINT=1
 ENV
-}
-
-install_version() {
-  tar xzf "$1" -C "$HOME"
-  mv "$HOME/prowlarr-stack-$2" "$STACK"
-  answers
-  (cd "$STACK" && ./install --non-interactive)
-}
 
 running() { docker ps -q --filter label=com.docker.compose.project=prowlarr-stack | wc -l; }
 on_version() { [[ "$(cat "$STACK/.version")" == "$1" ]] || fail "expected $1, on $(cat "$STACK/.version")"; }
@@ -93,7 +72,7 @@ remove() { "$STACK/uninstall" --yes; [[ ! -e "$STACK" ]] || fail "uninstall left
 # --- 1 --------------------------------------------------------------------
 
 step "clean install"
-install_version "$WORK/releases/$CANDIDATE/prowlarr-stack-$CANDIDATE.tar.gz" "$CANDIDATE"
+sh install.sh --version "$CANDIDATE" --answers "$WORK/answers.env"
 "$STACK/check"
 systemctl --user is-active prowlarr-stack || fail "the unit is not active after installing"
 
@@ -111,6 +90,11 @@ step "backup, restore"
 remove
 [[ "$(running)" == "0" ]] || fail "containers still running after uninstall"
 
+step "a new computer, from the backup"
+sh install.sh --version "$CANDIDATE" --restore "$WORK/backup.tar.gz"
+"$STACK/check"
+remove
+
 # --- 2 --------------------------------------------------------------------
 
 # The published release rather than the last tag: a tag exists for a few
@@ -120,7 +104,17 @@ LAST=$(basename "$("$REAL_CURL" -fsSLI -o /dev/null -w '%{url_effective}' \
 step "update from the last release, $LAST"
 "$REAL_CURL" -fsSL -o "$WORK/last.tar.gz" \
   "https://github.com/media-centaur/prowlarr-stack/releases/download/$LAST/prowlarr-stack-$LAST.tar.gz"
-install_version "$WORK/last.tar.gz" "$LAST"
+tar xzf "$WORK/last.tar.gz" -C "$HOME"
+mv "$HOME/prowlarr-stack-$LAST" "$STACK"
+cp "$WORK/answers.env" "$STACK/.env"
+if [[ -x "$STACK/install" ]]; then
+  # Up to v1.5.1, with folders that it wanted to exist already.
+  echo "ALLOW_NON_MOUNTPOINT=1" >> "$STACK/.env"
+  mkdir -p "$HOME/media/downloads" "$HOME/media/completed"
+  (cd "$STACK" && ./install --non-interactive)
+else
+  (cd "$STACK" && ./setup --non-interactive)
+fi
 echo "MARKER=kept" >> "$STACK/.env"
 "$STACK/update" --version "$CANDIDATE" --yes
 on_version "$CANDIDATE"

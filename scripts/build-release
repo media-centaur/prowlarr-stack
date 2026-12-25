@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# scripts/build-release <version> <folder> — packs the last commit as a release:
+# <folder>/prowlarr-stack-<version>.tar.gz and <folder>/SHA256SUMS.
+set -euo pipefail
+version="$1" out=$(realpath -m "$2")
+cd "$(dirname "$0")/.."
+name="prowlarr-stack-$version"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out" "$work/$name"
+git archive HEAD | tar x -C "$work/$name"
+"$work/$name/scripts/build"
+echo "$version" > "$work/$name/.version"
+tar czf "$out/$name.tar.gz" -C "$work" "$name"
+cd "$out" && sha256sum "$name.tar.gz" > SHA256SUMS
