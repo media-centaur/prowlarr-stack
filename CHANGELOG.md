@@ -9,6 +9,16 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.5.1] - 2026-12-25
+
+### Fixed
+- **A failed update always puts back the version and settings you had.** Updating to this release still uses your old updater; the two update fixes here protect you from the next update on.
+- **An update that is interrupted no longer risks deleting your settings and VPN key.** Ctrl+C puts back the version you had straight away. After a power cut, run `./update` and it does the same.
+- **`./scripts/stop` works right after installing.** It used to do nothing until you restarted the computer.
+- **`./backup` and `./restore` stop Prowlarr first on a new install too.** If you made a backup before restarting the computer for the first time after installing, make a new one: the old one may be damaged.
+- **Turning off the VPN or subtitles stops the programs behind them.** Any that were left running stop when you update.
+- **`./update` no longer deletes the copy of your previous settings that `./restore` makes.**
+
 ## [1.5.0] - 2026-12-23
 
 ### Added
