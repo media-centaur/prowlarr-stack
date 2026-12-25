@@ -175,6 +175,9 @@ installed or running.
   `./uninstall` removes it.
 - **`format`.** Raised when a field is removed or changes meaning. A reader
   refuses a format it does not know.
+- **Sample.** `internal/stack/testdata/wiring.json` is exactly what the program
+  writes (`TestWiring`), and Media Centaur's tests read it from this repository's
+  `main`. Changing the file's contents or its path affects them.
 
 ## Update phases
 

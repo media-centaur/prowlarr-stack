@@ -1,7 +1,6 @@
 package stack
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -172,28 +171,21 @@ func TestSearchKeyIsMadeOnce(t *testing.T) {
 	}
 }
 
+// Media Centaur's tests read testdata/wiring.json, so it has to be exactly what
+// this program writes.
 func TestWiring(t *testing.T) {
+	want, err := os.ReadFile("testdata/wiring.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := install(t)
-	e := env(t, qbtPassword, `a"b\c d`, sabKey, "sab", torrentsPort, "8082")
-	if err := s.writeWiring(e, "key"); err != nil {
+	e := env(t, qbtPassword, `sample "quoted" \ password`, sabKey, "sample-usenet-key", torrentsPort, "8082")
+	if err := s.writeWiring(e, "sample-search-key"); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(stateDir(), "wiring.json")
-	data, _ := os.ReadFile(path)
-	var got map[string]any
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"format": 1.0, "stack_version": "v9.9.9", "completed_dir": "/mnt/videos/completed",
-		"prowlarr": map[string]any{"url": "http://127.0.0.1:9696", "api_key": "key"},
-		"torrent":  map[string]any{"type": "qbittorrent", "url": "http://127.0.0.1:8082", "username": "admin", "password": `a"b\c d`},
-		"usenet":   map[string]any{"type": "sabnzbd", "url": "http://127.0.0.1:8085", "api_key": "sab"},
-	}
-	a, _ := json.Marshal(got)
-	b, _ := json.Marshal(want)
-	if string(a) != string(b) {
-		t.Errorf("got  %s\nwant %s", a, b)
+	if got, _ := os.ReadFile(path); string(got) != string(want) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 	file, _ := os.Stat(path)
 	folder, _ := os.Stat(stateDir())

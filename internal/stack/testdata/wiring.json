@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "stack_version": "v9.9.9",
+  "prowlarr": {
+    "url": "http://127.0.0.1:9696",
+    "api_key": "sample-search-key"
+  },
+  "torrent": {
+    "type": "qbittorrent",
+    "url": "http://127.0.0.1:8082",
+    "username": "admin",
+    "password": "sample \"quoted\" \\ password"
+  },
+  "usenet": {
+    "type": "sabnzbd",
+    "url": "http://127.0.0.1:8085",
+    "api_key": "sample-usenet-key"
+  },
+  "completed_dir": "/mnt/videos/completed"
+}
