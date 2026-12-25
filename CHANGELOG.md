@@ -9,6 +9,16 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.6.1] - 2026-12-25
+
+### Changed
+- **Prowlarr is now version 3.2.1, qBittorrent 5.3.2, SABnzbd 5.2.0 and Byparr 3.1.1.** Your settings, sites and downloads stay as they are.
+- **SABnzbd no longer passes arguments to scripts.** You are only affected if you added your own script to SABnzbd: change it to read the `SAB_*` environment variables instead.
+
+### Fixed
+- **Security update.**
+- **Sites behind Cloudflare stayed blocked after the tag on the FlareSolverr proxy in Prowlarr was deleted.** After updating, give those sites the `byparr` tag in Prowlarr.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added
