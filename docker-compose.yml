@@ -35,7 +35,7 @@ services:
     restart: "no"
 
   prowlarr:
-    image: linuxserver/prowlarr:2.6.5.5623-ls163
+    image: linuxserver/prowlarr:3.2.1.5871-ls174
     container_name: prowlarr
     ports:
       - "${PROWLARR_PORT:-9696}:9696"
@@ -55,7 +55,7 @@ services:
     # Camoufox before that), so it needs more shared memory + RAM than
     # FlareSolverr did. Note: a commercial-VPN/datacenter exit IP (via gluetun)
     # is what Cloudflare weights most, so hard sites may still fail.
-    image: ghcr.io/thephaseless/byparr:3.0.4
+    image: ghcr.io/thephaseless/byparr:3.1.1
     container_name: byparr
     profiles: ["vpn"]
     network_mode: "service:gluetun"
@@ -68,7 +68,7 @@ services:
     restart: "no"
 
   qbittorrent:
-    image: linuxserver/qbittorrent:5.2.4_v2.0.15-ls480
+    image: linuxserver/qbittorrent:5.3.2_v2.1.3-ls496
     container_name: qbittorrent
     environment:
       - PUID=${PUID:-1000}
@@ -93,7 +93,7 @@ services:
     # would add latency for no privacy gain. WebUI on 8085 (qBittorrent owns
     # 8080). Shares qBittorrent's bind mounts so the *arr importers see one
     # completed/ tree. Credentials + API key are injected by ./setup.
-    image: linuxserver/sabnzbd:5.1.3-ls276
+    image: linuxserver/sabnzbd:5.2.0-ls289
     container_name: sabnzbd
     environment:
       - PUID=${PUID:-1000}
