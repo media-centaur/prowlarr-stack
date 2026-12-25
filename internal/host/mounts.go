@@ -155,10 +155,11 @@ func Free(path string) uint64 {
 	}
 }
 
+// freeSpace counts a drive that can only be read as having none.
 func freeSpace(path string) (uint64, bool) {
 	var s unix.Statfs_t
 	if err := unix.Statfs(path, &s); err != nil {
 		return 0, false
 	}
-	return s.Bavail * uint64(s.Bsize), true
+	return s.Bavail * uint64(s.Bsize), s.Flags&unix.ST_RDONLY == 0
 }

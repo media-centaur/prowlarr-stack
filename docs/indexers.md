@@ -49,7 +49,7 @@ Need a paid provider for the actual NZB downloads, plus an indexer (also usually
 The stack ships SABnzbd ready to go, but it can't download until you give it a news-server account:
 
 1. Sign up with a Usenet provider (Newshosting, Eweka, Frugal, etc.) and one or more Newznab indexers (NZBgeek, DrunkenSlug, etc.).
-2. Fill the `USENET_SERVER_*` block in `.env` with your provider's host/username/password, then re-run `~/prowlarr-stack/setup`. It injects the credentials into SABnzbd (at <http://localhost:8085>) and keeps SABnzbd and Prowlarr sharing one auto-generated API key.
+2. Run `~/prowlarr-stack/setup usenet` and fill in your provider's server address, username and password. They are tried right away and passed on to SABnzbd (at <http://localhost:8085>).
 3. Add your Newznab indexers in Prowlarr (Settings → Indexers → Add Indexer). Usenet grabs route to the pre-wired SABnzbd client.
 
 SABnzbd runs direct (not through the VPN): usenet has no peers or swarm — only your paid provider sees your IP over TLS — so a VPN would add latency for no privacy gain.
@@ -58,7 +58,7 @@ SABnzbd runs direct (not through the VPN): usenet has no peers or swarm — only
 
 Some indexers sit behind Cloudflare's "checking your browser" challenge. Prowlarr can't pass that on its own. The stack runs **byparr** (a maintained, FlareSolverr-API-compatible solver) as a sidecar that drives a real browser and forwards the cleared request.
 
-The stack pre-configures the Prowlarr side for you: a **FlareSolverr** indexer proxy (Settings → Indexers) pointed at `http://localhost:8191/`, carrying a tag named **`byparr`**.
+The stack pre-configures the Prowlarr side for you: a **FlareSolverr** indexer proxy (Settings → Indexers) pointed at `http://gluetun:8191/`, carrying a tag named **`byparr`**.
 
 **You must tag the indexers that need it.** Prowlarr applies an indexer proxy *only* to indexers that share a tag with it — an untagged proxy is used by nothing. So for each Cloudflare-protected indexer: open it in Prowlarr, add the **`byparr`** tag, save. Only tag the ones that actually need it — a tagged indexer routes *all* its searches through the (slower) browser solver, so don't tag indexers that work directly.
 
@@ -68,9 +68,9 @@ Or let the stack do it for you:
 ~/prowlarr-stack/scripts/tag-cf-indexers
 ```
 
-It tests each enabled indexer and tags only the Cloudflare-blocked ones with `byparr` (creating the tag if needed), then re-tests. Idempotent and safe to re-run after adding new indexers; `--dry-run` shows what it would change.
+It tests each enabled indexer and tags only the Cloudflare-blocked ones with `byparr`, then re-tests. Run it again after adding new indexers.
 
-If a Cloudflare-fronted indexer keeps failing after tagging, check `docker logs byparr` — you should see "Challenge detected, attempting to solve". Note that the solver egresses through gluetun's VPN IP, which Cloudflare treats as low-trust; the hardest sites can still time out regardless of solver, in which case the fix is a residential/mobile egress proxy (byparr `PROXY_SERVER`).
+If a Cloudflare-fronted indexer keeps failing after tagging, check `docker compose logs byparr` — you should see "Challenge detected, attempting to solve". Note that the solver egresses through gluetun's VPN IP, which Cloudflare treats as low-trust; the hardest sites can still time out regardless of solver, in which case the fix is a residential/mobile egress proxy (byparr `PROXY_SERVER`).
 
 ### Torrent indexers need the `vpn` tag
 
@@ -83,7 +83,7 @@ torrent sites are blocked anyway.
 afterwards, tag it in Prowlarr or run:
 
 ```sh
-~/prowlarr-stack/scripts/tag-vpn-indexers          # --dry-run to preview
+~/prowlarr-stack/scripts/tag-vpn-indexers
 ```
 
 `./check` fails when an enabled torrent indexer is missing the tag, so an

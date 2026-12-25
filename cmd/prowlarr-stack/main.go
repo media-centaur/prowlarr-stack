@@ -188,8 +188,14 @@ func setup(s *stack.Stack, u *ui.UI, section answers.Section, unattended bool) e
 		return err
 	}
 	_, missing := os.Stat(filepath.Join(s.Dir, "MANIFEST"))
+	// Over SSH the browser is on another computer. The third word is the address
+	// that the user connected to.
+	address := "localhost"
+	if words := strings.Fields(os.Getenv("SSH_CONNECTION")); len(words) == 4 && !strings.Contains(words[2], ":") {
+		address = words[2]
+	}
 	c := &conversation.Conversation{
-		UI: u, Env: env, Installed: missing == nil, Command: shorten(s.Dir, home) + "/setup",
+		UI: u, Env: env, Address: address, Installed: missing == nil, Command: shorten(s.Dir, home) + "/setup",
 		Machine: conversation.Machine{
 			Docker: docker, System: host.System(), User: me.Username,
 			Shell: func(command string) error {

@@ -24,9 +24,8 @@ published to the host. Prowlarr applies an indexer proxy only to indexers that
 share a tag with it, which is what makes routing per-indexer rather than
 per-container.
 
-`COMPOSE_PROFILES` is derived by `./setup` (`write_compose_profiles` in
-`scripts/lib/common`), never set by hand: `vpn` is listed when
-`VPN_SERVICE_PROVIDER` is set, `subtitles` when `SUBTITLE_LANGUAGES` is set.
+`COMPOSE_PROFILES` is derived by `./setup`, never set by hand: `vpn` is listed
+when `VPN_SERVICE_PROVIDER` is set, `subtitles` when `SUBTITLE_LANGUAGES` is set.
 
 With no VPN configured, `vpn` is absent from `COMPOSE_PROFILES`: gluetun and byparr are
 absent from the project, nothing backs the `vpn` tag, and torrent indexers are
@@ -47,108 +46,108 @@ residual gap is an indexer added between runs of `setup` and `check`.
 
 ## Container topology
 
-**Direct mode (default):**
+| Service | Network | Published on the host |
+|---|---|---|
+| gluetun | bridge, and the tunnel | nothing (qBittorrent's ports when tunneled) |
+| byparr | gluetun's (`network_mode: "service:gluetun"`) | nothing |
+| prowlarr | bridge | `PROWLARR_PORT` |
+| qbittorrent | bridge; gluetun's when `QBITTORRENT_USE_VPN=1` | `QBITTORRENT_PORT`, `TORRENT_PORT` |
+| sabnzbd | bridge | `SABNZBD_PORT` |
+| subliminal | bridge | nothing |
 
-```
-┌──────────────────────────── host ────────────────────────────┐
-│                                                              │
-│   ┌── gluetun netns ────────────┐    ┌── docker bridge ──┐   │
-│   │  gluetun  (WireGuard → VPN) │    │                   │   │
-│   │  ├─ prowlarr    (no ports)  │    │   qbittorrent     │   │
-│   │  └─ byparr (no ports)       │    │                   │   │
-│   └─────────────────────────────┘    └───────────────────┘   │
-│         │ published on host:                    │            │
-│         │   9696 (prowlarr)                     │ 8080, 6881 │
-│         │   8191 (byparr)                       ▼            │
-│         ▼                                                    │
-│       host :9696, :8191                     host :8080, :6881│
-└──────────────────────────────────────────────────────────────┘
-```
+The containers reach each other by service name. A service in gluetun's network
+is reached as `gluetun`, and gluetun publishes its ports, because a container
+without a network of its own can't. `docker-compose.qbt-vpn.yml` is the overlay
+that moves qBittorrent there. qBittorrent's port is the same number inside and
+outside its container: it refuses a page address with another port than its own.
 
-`prowlarr` and `byparr` share gluetun's network namespace (`network_mode: "service:gluetun"`). That means their ports are published by the `gluetun` service, not by themselves — and their egress traffic is routed through gluetun's tunnel.
-
-`qbittorrent` is on the default Docker bridge, reachable at the host's LAN IP on ports 8080 (web UI) and 6881 (BitTorrent peers).
-
-**Tunneled mode (`QBITTORRENT_USE_VPN=1`):**
-
-```
-┌──────────────────────────── host ────────────────────────────┐
-│                                                              │
-│   ┌── gluetun netns ─────────────────────────────────────┐   │
-│   │  gluetun  (WireGuard → VPN)                          │   │
-│   │  ├─ prowlarr    (no ports)                           │   │
-│   │  ├─ byparr (no ports)                                │   │
-│   │  └─ qbittorrent  (no ports)                          │   │
-│   └──────────────────────────────────────────────────────┘   │
-│         │ published on host (all by gluetun):                │
-│         │   9696, 8191, 8080, 6881/tcp, 6881/udp             │
-│         ▼                                                    │
-│       host :9696 :8191 :8080 :6881 (tcp+udp)                 │
-└──────────────────────────────────────────────────────────────┘
-```
-
-All three application containers share gluetun's namespace. qBittorrent's host ports (8080, 6881) are published by gluetun rather than qBittorrent itself, since `network_mode: "service:gluetun"` is incompatible with the container publishing its own ports. The `docker-compose.qbt-vpn.yml` overlay clears qBT's `ports:` list (`!reset []`) and adds them to gluetun.
-
-## LAN bypass (direct mode only)
-
-In direct mode, Prowlarr (inside gluetun's netns) needs to reach qBittorrent (on the docker bridge). It can't use Docker's service DNS to resolve `qbittorrent` because gluetun's firewall would drop any egress that isn't either through the tunnel or to the LAN subnet. Gluetun's `FIREWALL_OUTBOUND_SUBNETS=${LAN_SUBNET}` environment variable punches a hole in the kill-switch firewall for your LAN, and Prowlarr reaches qBittorrent at `http://${HOST_LAN_IP}:8080` over the LAN.
-
-In tunneled mode there is no LAN hop — Prowlarr and qBittorrent share the same netns, and Prowlarr reaches qBittorrent at `http://127.0.0.1:8080`. `./setup` writes whichever host the chosen mode requires into Prowlarr's `DownloadClients` row.
-
-`HOST_LAN_IP` and `LAN_SUBNET` are auto-detected by `./setup` but can be overridden at the prompt. They're still required in tunneled mode (gluetun uses `LAN_SUBNET` for its kill-switch carve-out, and the systemd unit and verification path use `HOST_LAN_IP`).
+`LAN_SUBNET` opens gluetun's firewall for this computer's network, so that a
+tunneled qBittorrent's page can be opened from other computers.
 
 ## File layout
 
 ```
 prowlarr-stack/
-├── README.md                # end-user overview
-├── setup                    # interactive installer
-├── check                    # standalone VPN-isolation verifier
-├── update                   # one-command upgrade (source + images)
-├── docker-compose.yml          # 4 services: gluetun, prowlarr, byparr, qbittorrent (direct mode default)
-├── docker-compose.qbt-vpn.yml  # overlay: routes qBittorrent through gluetun (tunneled mode)
-├── .env                     # generated by setup (gitignored, chmod 600)
-├── .env.example             # template with blanks
-├── scripts/
-│   ├── lib/common           # shared bash library: validators, detection,
-│   │                        #   logging, prereqs, env I/O, prompts, verification,
-│   │                        #   provider registry
-│   ├── start / stop / restart   # wrappers around the systemd user service
-│   ├── wait-for-mount       # used as an ExecStartPre by the systemd unit
-│   ├── patch-prowlarr-db    # idempotent sqlite3 UPDATE for the qBittorrent download-client row
-│   └── test                 # pure-bash test runner
-├── defaults/
-│   ├── prowlarr/            # seed config copied into config/ on first install
-│   ├── qbittorrent/         # seed config
-│   └── prowlarr-stack.service # systemd user unit template
-├── config/                  # runtime state (gitignored)
-└── tests/                   # unit tests for lib/common + the DB patcher
+├── install.sh                  # downloads a release and starts setup
+├── setup, check                # launchers for the program
+├── update, backup, restore, uninstall, subtitles   # bash
+├── docker-compose.yml, docker-compose.qbt-vpn.yml
+├── .env                        # answers and derived values (mode 600)
+├── .env.example                # the answers, for an unattended installation
+├── bin/                        # the program, built into each release
+├── cmd/prowlarr-stack/         # its command line
+├── internal/                   # its packages, see below
+├── scripts/                    # launchers, bash tools, build and release
+├── defaults/                   # copied into config/ on a first installation
+├── migrations/                 # one-time changes to an existing config/
+├── config/                     # the programs' own state (gitignored)
+└── tests/                      # tests of the bash scripts
 ```
 
-## Install phases
+## The program
 
-`./setup` runs these in order. Any failure stops the script with a precise error message.
+Setup and check are one Go program without runtime dependencies. In a source
+checkout, build it with `scripts/build`.
 
-1. **Prerequisites** — docker, docker compose, sqlite3, python3, the `ip` command, `findmnt` (util-linux, used by storage path validation), `systemctl --user` (the installer enables a user-scope unit for autostart on reboot).
-2. **Configuration** — VPN provider and WireGuard key, both **optional** (blank gives a usenet-only stack); with a provider, also the exit country and optional `WIREGUARD_ADDRESSES` / `WIREGUARD_PRESHARED_KEY`. Then host LAN IP, LAN subnet, `DOWNLOADS_DIR`, `COMPLETED_DIR`, and `QBITTORRENT_USE_VPN` (offered only when a VPN is configured — see [Traffic routing](#traffic-routing)). Auto-detects LAN values; validates each input before accepting. A changed `DOWNLOADS_DIR` or `COMPLETED_DIR` is refused here, before anything is written, while qBittorrent holds a torrent or SABnzbd a queued job (`storage_change_guard`); a client that does not answer is reported and the change proceeds.
-3. **Write `.env`** — atomic (tmp file + rename), `chmod 600` before rename. Writes `COMPOSE_PROFILES=vpn` when a VPN is configured, which is what brings gluetun and byparr into the project at all, and `COMPOSE_FILE` for the qBT overlay (`docker-compose.yml` alone in direct mode, `docker-compose.yml:docker-compose.qbt-vpn.yml` in tunneled mode).
-4. **Seed `config/`** — copy from `defaults/` if the destination doesn't exist (idempotent; re-runs don't clobber state).
-5. **Patch `prowlarr.db`** — rewrites the download-client rows to compose service names, since Prowlarr reaches the clients over the bridge: `qbittorrent:8080` direct, `gluetun:8080` when tunneled (a tunneled client shares gluetun's namespace and has no name of its own), `sabnzbd:8080`. With a VPN configured, also seeds the `vpn` tag and the `Http` indexer proxy at `gluetun:8888`, and re-points byparr's FlareSolverr proxy to `gluetun:8191`. Uses SQLite's `json_set`, so it's idempotent.
-6. **SABnzbd config** — stops SABnzbd (it rewrites `sabnzbd.ini` on shutdown, so a running instance would clobber the write), then injects the generated API key and the news-server account from `.env`, converges the staging layout, and adds `sabnzbd` to `host_whitelist`. SABnzbd's DNS-rebinding guard rejects any `Host` header that is not `localhost`, an IP literal, or whitelisted, and Prowlarr addresses it by service name; entries already in the list are kept. Idempotent.
-7. **Storage paths** — `validate_storage_paths` checks each of `DOWNLOADS_DIR` / `COMPLETED_DIR` via `findmnt --target`: each must exist as a directory and (unless `ALLOW_NON_MOUNTPOINT=1`) must live on a mount that isn't `/`. Subdirectories of a mount count — `/mnt/videos/downloads` inside a `/mnt/videos` mount is fine. In interactive mode, offers to opt into `ALLOW_NON_MOUNTPOINT=1` if a path is on the root fs; in `--non-interactive` mode (used by `restore`), hard-fails. The systemd unit gets `RequiresMountsFor=` for these paths unless the opt-out is active.
-8. **Systemd user service** — installs `~/.config/systemd/user/prowlarr-stack.service`, runs `daemon-reload + enable`. With a tunneled qBittorrent it also installs `prowlarr-stack-tunnel-watch.service` (`scripts/tunnel-watch`: follows gluetun's `health_status` events, stops qBittorrent on `unhealthy`, brings it up on `healthy`), started in step 10 once the tunnel is up; in every other arrangement the unit is removed.
-9. **Start** — creates the containers in the foreground (which downloads images), then starts them through `prowlarr-stack.service`. `stack_start`, `stack_stop` and `stack_running` in `scripts/lib/common` are the only way the scripts start, stop or ask about the stack; the last two look at the containers themselves, so ones started by hand are not missed.
-10. **Wait for tunnel** — polls gluetun's healthcheck until green (60s timeout). Skipped entirely with no VPN configured.
-11. **Tag torrent indexers** — `scripts/tag-vpn-indexers` puts the `vpn` tag on every enabled torrent-protocol indexer, so the proxy seeded in phase 5 actually applies to something. Runs before the check below, which would otherwise fail on an untagged indexer. Non-fatal.
-12. **Verify isolation** — asserts every enabled torrent indexer carries the `vpn` tag, and that the tunnel's exit IP differs from the direct one. With no VPN, asserts instead that no enabled torrent indexer exists — one could not reach an ISP-blocked site, and would leak if it could. Dumps gluetun's recent log on failure.
-13. **Wiring and endpoints** — reads Prowlarr's generated API key (polling up to 30s), writes the [wiring file](#wiring-file), and prints each service's address with a pointer to Media Centaur's Settings → Acquisition, where the wiring is accepted. No credential is printed.
+| Term | Meaning |
+|---|---|
+| Answer | A value only the user can give. An unanswered one is absent from `.env`; a declined one is present and empty. |
+| Derived value | A value the program works out: user and group ids, time zone, network, ports, drives, generated passwords, `COMPOSE_PROFILES`, `COMPOSE_FILE`. |
+| Section | The answers about one subject: VPN, Usenet, folders, subtitles. |
+| Apply | Make this computer match the answers. Applying twice changes nothing. |
+| Verify | Prove that the result works by using it. |
 
-`./setup --reconfigure` forces the configuration prompts to re-appear (existing values shown as defaults). `./setup --non-interactive` skips prompts and fails fast on any missing required variable — used by `./update`.
+| Package | Does |
+|---|---|
+| `answers` | What is asked, the rule for each answer, the VPN providers |
+| `conversation`, `ui` | Asking, the summary, what to do about a failure |
+| `stack` | Deriving, applying, verifying; the units, wiring and MANIFEST |
+| `clients` | qBittorrent's and SABnzbd's settings files, the Usenet login test |
+| `prowlarr` | Prowlarr's API: download clients, proxies, tags |
+| `host` | This computer: Docker, drives, ports, network |
+| `envfile`, `wireguard` | The two file formats |
+
+`./setup` asks, applies and verifies. `./setup --non-interactive`, which
+`./update` and `./restore` run, only applies and verifies. `./check` only
+verifies.
+
+### Applying
+
+1. Check the answers, and that both folders are usable on the drive they were on
+   before. Changed folders are refused while a client holds work.
+2. Derive the other values and save `.env`.
+3. Download missing images, then stop the stack: the programs rewrite their
+   settings as they stop.
+4. Copy missing files from `defaults/` to `config/`. Generate Prowlarr's API key
+   and write it to `config.xml` before its first start.
+5. Write qBittorrent's password and port, and SABnzbd's API key, Usenet account
+   and folders. SABnzbd rejects any `Host` header it doesn't know, so its service
+   name is added to `host_whitelist`.
+6. Start gluetun alone and wait for the tunnel, so that a wrong key is known
+   within seconds.
+7. Install the systemd user units and start the stack through
+   `prowlarr-stack.service`, which first waits for the folders' drives. With a
+   tunneled qBittorrent, `prowlarr-stack-tunnel-watch.service` stops qBittorrent
+   while the tunnel is down.
+8. Through Prowlarr's API: connect the download clients, the `vpn` proxy and
+   byparr, and put the `vpn` tag on every enabled torrent indexer.
+9. Write the [wiring file](#wiring-file) and `MANIFEST`.
+
+### Verifying
+
+The tunnel is up; Prowlarr answers; byparr answers; Prowlarr can use both
+download clients; the Usenet account logs in (a failure there is only a warning,
+so that an outage doesn't undo an update); subliminal runs. Then privacy: every
+enabled torrent indexer has the `vpn` tag, and the tunnel's address differs from
+the direct one. Without a VPN, no enabled torrent indexer may exist.
+
+Each run adds to `~/.local/state/prowlarr-stack/setup.log`, which holds no keys
+or passwords.
 
 ## Wiring file
 
-`./setup` ends by writing `${XDG_STATE_HOME:-~/.local/state}/prowlarr-stack/wiring.json`
-(`write_wiring` in `scripts/lib/common`): what a program on this host needs in
+`./setup` writes `${XDG_STATE_HOME:-~/.local/state}/prowlarr-stack/wiring.json`
+(`internal/stack`): what a program on this host needs in
 order to use the stack. Media Centaur reads it and offers the values in its
 Settings. Nothing is sent to Media Centaur, and the stack does not need it to be
 installed or running.
@@ -168,15 +167,12 @@ installed or running.
   user's choice, so a reader could not find a file there.
 - **Addresses.** Loopback with the ports the compose file publishes, in both
   qBittorrent modes. The reader is on the same host, and a LAN address would
-  change with the network. `tests/wiring.test` holds the ports equal to
-  `docker-compose.yml`.
+  change with the network.
 - **Permissions.** Directory `700`, file `600`, written to a temporary file and
   renamed. The file holds the same credentials as `.env`.
 - **Lifecycle.** Rewritten on every `./setup` run, so it follows
-  `--reconfigure`, `./update` and `./restore`. `./backup` does not carry it.
-  `./uninstall` removes it. When Prowlarr has not written its API key yet, no
-  file is written and setup says to run again; a partial file would configure a
-  reader halfway.
+  a changed answer, `./update` and `./restore`. `./backup` does not carry it.
+  `./uninstall` removes it.
 - **`format`.** Raised when a field is removed or changes meaning. A reader
   refuses a format it does not know.
 
@@ -202,7 +198,7 @@ State surface (everything `./backup` captures):
 
 Excluded (regenerated by setup):
 
-- `MANIFEST` — install inventory, refreshed after restore
+- `MANIFEST` — install inventory, rewritten by setup
 - `.version` — pinned by the release on disk; restore keeps the receiving install's value
 
 `./backup` flow: stop the stack → tar `.env` + `config/` + a small `BACKUP-MANIFEST` (schema/timestamp/source-host/stack-version) → restart. Output is `chmod 600`. Default location is `$HOME/prowlarr-stack-backup-<host>-<UTC>.tar.gz`; the script refuses to write into directories containing `.git/` or `.jj/` to prevent accidental commits to a public repo. The tarball contains your WireGuard private key — store it securely.
@@ -214,13 +210,9 @@ Excluded (regenerated by setup):
 3. Stop the stack if running.
 4. Snapshot existing state to `.env.pre-restore-<UTC>` and `config.pre-restore-<UTC>/` (rollback hatch).
 5. Extract the backup over `.env` and `config/`.
-6. **Scrub `HOST_LAN_IP` and `LAN_SUBNET` from the restored `.env`** — these are machine-specific and baked into Prowlarr's `DownloadClients` row in `prowlarr.db`. Setup's auto-detect branch fills them in for the receiving machine.
-7. Run `./setup --non-interactive` — re-detects LAN, re-runs `scripts/patch-prowlarr-db` (rewrites the qBittorrent host in the JSON-encoded `Settings` blob to the new `HOST_LAN_IP`), re-runs `scripts/set-qbt-password` (regenerates the PBKDF2 hash with a fresh salt), refreshes the systemd unit, starts the stack, runs `./check`.
-8. Refresh `MANIFEST` so it reflects the receiving install.
+6. Run `./setup --non-interactive`, which derives this machine's own values.
 
-`./install --restore PATH` and `install.sh --restore PATH` are convenience wrappers: bootstrap a fresh extraction, then run the restore flow instead of interactive setup.
-
-The reason a simple `cp .env config/` swap doesn't work cross-machine: the qBittorrent host in `DownloadClients.Settings` is JSON like `{"host":"192.168.1.10",...}`. If you restore on a machine whose LAN IP is `192.168.5.5`, Prowlarr will try to reach qBittorrent at `192.168.1.10:8080` and the API push will fail. Scrubbing the LAN keys forces re-detection and re-patching.
+`install.sh --restore PATH` does the same in a fresh installation.
 
 ### Settings bundle
 
@@ -234,7 +226,7 @@ Three categories of state; only the third travels:
 | Category | Examples | In a settings bundle |
 |---|---|---|
 | Stack-generated | Prowlarr `ApiKey`, `SABNZBD_API_KEY`, qBittorrent password, `COMPOSE_PROFILES`, download-client / indexer-proxy / tag rows | no |
-| Machine-derived | `HOST_LAN_IP`, `LAN_SUBNET` | no — re-detected on the receiving host |
+| Machine-derived | `LAN_SUBNET`, `PUID`, ports | no — re-detected on the receiving host |
 | User-supplied | storage paths, usenet account, Prowlarr `Indexers` rows, SABnzbd categories and tuning | yes |
 
 Members:
@@ -242,7 +234,7 @@ Members:
 | File | Contents |
 |---|---|
 | `SETTINGS-MANIFEST` | bundle format version, source stack version, indexer count |
-| `env.subset` | `DOWNLOADS_DIR`, `COMPLETED_DIR`, `ALLOW_NON_MOUNTPOINT`, `USENET_SERVER_HOST`, `USENET_SERVER_USERNAME`, `USENET_SERVER_PASSWORD` |
+| `env.subset` | `DOWNLOADS_DIR`, `COMPLETED_DIR`, `DOWNLOADS_DRIVE`, `COMPLETED_DRIVE`, `USENET_SERVER_HOST`, `USENET_SERVER_USERNAME`, `USENET_SERVER_PASSWORD` |
 | `indexers.json` | `Indexers` rows, carrying tag **labels** |
 | `sabnzbd.subset.ini` | `[categories]` plus operator-tuned `[misc]` keys |
 
@@ -265,14 +257,12 @@ so the bundle cannot quietly widen into a full backup.
 
 ## Testing
 
-`./scripts/test` runs a pure-bash test suite covering:
-
-- Input validators (WireGuard key, IPv4, CIDR, VPN provider slug)
-- LAN detection (parsing `ip route` and `ip addr` output via fixtures)
-- Atomic `.env` read/write
-- The Prowlarr DB patcher
-
-No external dependencies — the test runner is bash and discovers `tests/*.test` files automatically.
+| Command | Covers |
+|---|---|
+| `go test ./...` | The program: every package, and whole conversations with typed answers |
+| `./scripts/test` | The bash scripts and migrations (`tests/*.test`) |
+| `./scripts/release-checks` | Both, plus shellcheck, `go vet` and the compose files |
+| `./scripts/install-check` | A real installation, backup, update from the last release and rollback. CI only: it installs a real stack |
 
 ## VCS
 
@@ -288,10 +278,10 @@ The stack is distributed as versioned GitHub Releases. Workflow:
 
 1. Maintainer may collect notes under `[Unreleased]` in `CHANGELOG.md` as they go; the release itself takes its notes from a file.
 2. At release time: `scripts/ship release <level> --notes <file>` inserts a `## [X.Y.Z] - YYYY-MM-DD` section below `[Unreleased]`, commits, pushes `main`, tags `vX.Y.Z` and pushes the tag. `scripts/ship check` gates it first (see `docs/upgrading.md`). Image pins are bumped beforehand with `./scripts/bump-images` when a release is meant to carry them.
-3. GitHub Actions' `release.yml` builds `prowlarr-stack-vX.Y.Z.tar.gz` from `git archive` (with `.version` injected), computes `SHA256SUMS`, parses the `[X.Y.Z]` block from `CHANGELOG.md`, and publishes a GitHub Release with all three.
-4. End users install from the release via `install.sh` (curl-pipe) or by manually downloading the tarball. Both paths verify SHA256 before extraction and delegate to the tarball's `./install`.
+3. GitHub Actions' `release.yml` runs `scripts/build-release` (`git archive`, the built program in `bin/`, `.version`, `SHA256SUMS`), parses the `[X.Y.Z]` block from `CHANGELOG.md`, and publishes a GitHub Release with all of it.
+4. End users install from the release via `install.sh` (curl-pipe) or by manually downloading the tarball. Both paths verify SHA256 before extraction and continue with its `./setup`.
 
-CI (`ci.yml`) runs the same `./scripts/release-checks` (shellcheck + compose validate + bash tests) on every PR/push to `main`, and `release.yml` runs it again before building the tarball.
+CI (`ci.yml`) runs the same `./scripts/release-checks` and `scripts/install-check` on every push, and `release.yml` runs it again before building the tarball.
 
 ## MANIFEST
 

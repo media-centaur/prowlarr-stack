@@ -57,7 +57,7 @@ func start(t *testing.T, lines ...string) *session {
 	e, _ := envfile.Load(path)
 	s := &session{out: &bytes.Buffer{}, in: &typed{lines: lines}}
 	s.Conversation = &Conversation{
-		UI: &ui.UI{In: s.in, Out: s.out}, Env: e, Command: "~/prowlarr-stack/setup",
+		UI: &ui.UI{In: s.in, Out: s.out}, Env: e, Command: "~/prowlarr-stack/setup", Address: "localhost",
 		Machine: Machine{
 			Docker: func() host.DockerState { return host.DockerReady }, System: "ubuntu", User: "alex", Home: "/home/alex",
 			Shell:             func(c string) error { s.shell = append(s.shell, c); return nil },

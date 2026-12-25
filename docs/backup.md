@@ -38,7 +38,7 @@ carries only what you supplied and would otherwise have to type in again.
 | Storage paths | Prowlarr and SABnzbd API keys |
 | Usenet server host, username, password | qBittorrent password |
 | Prowlarr indexers, with their tags | Download-client and indexer-proxy wiring |
-| SABnzbd categories and tuning | `HOST_LAN_IP`, `LAN_SUBNET` |
+| SABnzbd categories and tuning | Ports, and your network's address range |
 | | VPN credentials, including your WireGuard key |
 
 Your VPN details are not in a settings bundle; you enter them during install.
@@ -61,12 +61,10 @@ generated in place. Running it twice changes nothing.
 ~/prowlarr-stack/restore /path/to/prowlarr-stack-backup-*.tar.gz
 ```
 
-This stops the stack, snapshots your existing `.env` and `config/` to
-`.env.pre-restore-<UTC>` and `config.pre-restore-<UTC>/` (so you can
-roll back), extracts the backup, scrubs the source machine's
-`HOST_LAN_IP` / `LAN_SUBNET` so this machine's values are auto-detected,
-re-runs `./setup --non-interactive` to re-patch the Prowlarr DB and
-qBittorrent password against the new IP, and re-runs `./check`.
+This stops the stack, keeps your existing `.env` and `config/` as
+`.env.pre-restore-<UTC>` and `config.pre-restore-<UTC>/` (so you can go back),
+extracts the backup, and runs `./setup --non-interactive`, which works out this
+machine's own values, starts the stack and checks it.
 
 **Restore as part of a clean install (one shot):**
 
@@ -74,13 +72,8 @@ qBittorrent password against the new IP, and re-runs `./check`.
 curl -fsSL https://raw.githubusercontent.com/media-centaur/prowlarr-stack/main/install.sh | sh -s -- --restore /path/to/backup.tar.gz
 ```
 
-The bootstrap downloads the latest release, extracts it, and hands off
-to `./install --restore`, which skips the interactive prompts and
-applies the backup directly. Pass an absolute path; the script
-validates the file is readable before downloading anything.
+This downloads the newest release and applies the backup without asking anything.
 
-**Cross-machine LAN safety.** `HOST_LAN_IP` is baked into Prowlarr's
-download-client row in `prowlarr.db`. Restore strips that key from the
-restored `.env`, so the receiving machine's actual IP is detected and
-re-patched into the DB — your restored stack points qBittorrent at the
-right host, not the source machine's address.
+If the new machine keeps its media somewhere else, setup stops because the
+drive isn't connected. Run `~/prowlarr-stack/setup folders` and choose the new
+folders.

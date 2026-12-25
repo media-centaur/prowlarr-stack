@@ -1,25 +1,19 @@
 # VPN providers
 
-The stack uses [gluetun](https://github.com/qdm12/gluetun) as its VPN gateway, which supports 40+ providers via WireGuard. The installer has built-in hints for seven popular ones; any other gluetun-supported WireGuard provider also works — you'll just type its gluetun slug at the installer's provider prompt and supply whatever credentials that provider needs.
+The installer needs a **WireGuard file** from your VPN provider, or the key from it. Drag the file into the terminal window when it asks, or paste the key. If you pasted a key, it asks for anything else that your provider needs.
 
-## Provider summary
+| Provider | Where to get it | Lets others connect to you |
+|---|---|---|
+| [NordVPN](#nordvpn) | A command, see below | No |
+| [ProtonVPN](#protonvpn) | `account.protonvpn.com` → Downloads → WireGuard configuration | Paid plans, if you turn it on |
+| [Mullvad](#mullvad) | `mullvad.net` → Account → WireGuard | No |
+| [Surfshark](#surfshark) | `my.surfshark.com` → VPN → Manual setup → WireGuard | No |
+| [IVPN](#ivpn) | `ivpn.net` → Account → WireGuard key generation | No |
+| [AirVPN](#airvpn) | `airvpn.org` → Client Area → Config Generator | Yes |
+| [Windscribe](#windscribe) | `windscribe.com` → My Account → Config Generators → WireGuard | Paid plans, if you turn it on |
+| [Another one](#another-provider) | Its WireGuard file for Linux or a router | Ask your provider |
 
-| Provider   | Extra credentials needed                          | Port forwarding         | Where to get the key                                                 |
-| ---------- | ------------------------------------------------- | ----------------------- | -------------------------------------------------------------------- |
-| NordVPN    | (none)                                            | No                      | Linux CLI extraction (see below)                                     |
-| ProtonVPN  | (none)                                            | Paid plans (opt-in)     | `account.protonvpn.com` → Downloads → WireGuard config               |
-| Mullvad    | `WIREGUARD_ADDRESSES`                             | No (removed 2023)       | `mullvad.net` → Account → WireGuard                                  |
-| Surfshark  | `WIREGUARD_ADDRESSES`                             | No                      | `my.surfshark.com` → VPN → Manual setup → WireGuard                  |
-| IVPN       | `WIREGUARD_ADDRESSES`                             | No                      | `ivpn.net` → Account → WireGuard key generation                      |
-| AirVPN     | `WIREGUARD_ADDRESSES` + `WIREGUARD_PRESHARED_KEY` | Yes                     | `airvpn.org` → Client Area → Config Generator                        |
-| Windscribe | `WIREGUARD_ADDRESSES` + `WIREGUARD_PRESHARED_KEY` | Paid plans (opt-in)     | `windscribe.com` → My Account → Config Generators → WireGuard        |
-| Any other  | varies                                            | check provider's docs   | See [gluetun's provider wiki](https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers) |
-
-If you plan to opt qBittorrent into the VPN tunnel (`QBITTORRENT_USE_VPN=1`) and care about seeding, pick a provider that forwards ports. Otherwise peer connectivity is outbound-only and tracker stats stay near zero. Provider PF policies change — verify with your provider's current docs before you subscribe.
-
-All WireGuard private keys are 44 characters of base64, regardless of provider. The installer validates that format before accepting the key.
-
-## Extracting your WireGuard credentials
+The last column (*port forwarding*) matters only if you send torrent downloads through the VPN: without it you share less back. Providers change this, so check before you subscribe.
 
 ### NordVPN
 
@@ -45,60 +39,53 @@ sudo wg show nordlynx private-key       # copy the 44-character base64 output
 nordvpn disconnect                      # optional — takes your desktop off the VPN again
 ```
 
-Paste that key into the installer when prompted.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `SERVER_COUNTRIES`.
+Paste that key when the installer asks for your file or key, then choose NordVPN.
 
 More detail: [gluetun NordVPN docs](https://github.com/qdm12/gluetun-wiki/blob/main/setup/providers/nordvpn.md).
 
 ### ProtonVPN
 
-Log in at [account.protonvpn.com](https://account.protonvpn.com), go to **Downloads → WireGuard configuration**, generate a Linux config, and copy the `PrivateKey` value from the `[Interface]` section.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `SERVER_COUNTRIES`.
+1. Sign in at [account.protonvpn.com](https://account.protonvpn.com).
+2. Go to **Downloads → WireGuard configuration**.
+3. Choose Linux, and create and download the file.
 
 ### Mullvad
 
-Log in at [mullvad.net/en/account/wireguard](https://mullvad.net/en/account/wireguard), generate a WireGuard key, download the config, and copy both `PrivateKey` and `Address` from the `[Interface]` section.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `WIREGUARD_ADDRESSES`, `SERVER_COUNTRIES`.
+1. Sign in at [mullvad.net/en/account/wireguard](https://mullvad.net/en/account/wireguard).
+2. Generate a key, and download the configuration file.
 
 ### Surfshark
 
-Log in at [my.surfshark.com](https://my.surfshark.com), go to **VPN → Manual setup → WireGuard**, generate credentials, download the config, and copy `PrivateKey` and `Address` from the `[Interface]` section.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `WIREGUARD_ADDRESSES`, `SERVER_COUNTRIES`.
+1. Sign in at [my.surfshark.com](https://my.surfshark.com).
+2. Go to **VPN → Manual setup → WireGuard**.
+3. Generate a key pair, and download the file for a location.
 
 ### IVPN
 
-Log in at [ivpn.net/account](https://www.ivpn.net/account), go to **WireGuard key generation**, generate a keypair, and copy `PrivateKey` and `Address` from the generated config.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `WIREGUARD_ADDRESSES`, `SERVER_COUNTRIES`.
+1. Sign in at [ivpn.net/account](https://www.ivpn.net/account).
+2. Go to **WireGuard key generation**, and download the configuration file.
 
 ### AirVPN
 
-Log in at [airvpn.org](https://airvpn.org), go to **Client Area → Config Generator**, select WireGuard and your target server, generate the config, and copy `PrivateKey`, `Address`, and `PresharedKey` from the file.
-
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `WIREGUARD_ADDRESSES`, `WIREGUARD_PRESHARED_KEY`, `SERVER_COUNTRIES`.
+1. Sign in at [airvpn.org](https://airvpn.org).
+2. Go to **Client Area → Config Generator**.
+3. Select WireGuard and a server, and generate the file.
 
 ### Windscribe
 
-Log in at [windscribe.com](https://windscribe.com), go to **My Account → Config Generators → WireGuard**, generate a config, and copy `PrivateKey`, `Address`, and `PresharedKey` from the `[Interface]` section.
+1. Sign in at [windscribe.com](https://windscribe.com).
+2. Go to **My Account → Config Generators → WireGuard**, and generate the file.
 
-**Credentials the installer will ask for:** `WIREGUARD_PRIVATE_KEY`, `WIREGUARD_ADDRESSES`, `WIREGUARD_PRESHARED_KEY`, `SERVER_COUNTRIES`.
+Windscribe groups its servers by region, so the installer asks for a region instead of a country.
 
-### An unlisted provider
+### Another provider
 
-If your provider isn't in the table above but is [supported by gluetun](https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers), type its gluetun slug at the installer's provider prompt. The installer will ask for `WIREGUARD_ADDRESSES` and `WIREGUARD_PRESHARED_KEY` — leave either blank if your provider's gluetun page doesn't list it as required. Gluetun will reject a genuinely-unknown slug at startup with a clear error.
+Any VPN that gives you a WireGuard file works. Give the file to the installer and choose **Another one**. The connection then uses the one server in that file; to use another server, download its file and run `~/prowlarr-stack/setup vpn`.
 
-## Rotating credentials
+## Use a new key
 
-Generate a new WireGuard key at your provider's site whenever you want, then:
+Get a new file from your provider, then run:
 
 ```sh
-./setup --reconfigure
-./scripts/restart
-./check
+~/prowlarr-stack/setup vpn
 ```
-
-Your existing values appear as defaults at each prompt — hit Enter to keep or type to change.

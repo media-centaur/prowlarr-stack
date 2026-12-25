@@ -38,8 +38,8 @@ an uncommitted `chmod +x` cannot mask a broken tarball. Seconds, not minutes.
   units, which `./setup` refreshes on every run) → `--allow-seed-change`. Seeds copy
   only when the destination is absent, so existing installs never receive the change.
   Overridable when `./setup` converges existing installs on the same change through
-  `scripts/set-sab-config` or the DB patchers (as `--category-pp 3` and
-  `--whitelist-host sabnzbd` do), or when the change is fresh-install-only by design.
+  `internal/clients` or `internal/prowlarr` (as the SABnzbd categories and host
+  whitelist do), or when the change is fresh-install-only by design.
 - **A new variable in `.env.example`** → `--allow-env-change`. `./update` runs
   `./setup --non-interactive`, which fails fast on a missing required variable — a
   new required one fails every upgrade and rolls it back. Overridable when the

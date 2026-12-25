@@ -69,6 +69,10 @@ survived rollback.
 Release tarballs are immutable, so any past version is reinstallable. Your
 `.env`/`config/` are preserved across the swap.
 
+v1.5.1 and earlier refuse folders on the computer's main drive unless `.env` says
+`ALLOW_NON_MOUNTPOINT=1`. Add that line before going back to one of them, and see
+that `sqlite3` and `python3` are installed.
+
 ## Maintainer: bumping pinned images
 
 Every image is pinned to an exact tag, so a bump is a deliberate, reviewable
@@ -91,7 +95,7 @@ version of that image wrote.
 |---|---|---|
 | prowlarr | `config/prowlarr/prowlarr.db`, `config.xml` | Prowlarr migrates its own schema on start. Our migrations write into `DownloadClients`, `Tags`, and `IndexerProxies` — if those change shape, migration SQL breaks, including on fresh installs (which run the whole set) |
 | qbittorrent | `qBittorrent.conf`, `categories.json`, `.fastresume` files | switching libtorrent line (v1 ↔ v2) invalidates resume data; config keys can be renamed across majors |
-| sabnzbd | `config/sabnzbd/sabnzbd.ini` | SAB rewrites the ini on shutdown and versions it via `__version__`. `scripts/set-sab-config` writes `[misc] api_key/complete_dir/script_dir`, `[[server1]]` news-server fields, and `pp`/`script` in every category — a rename in any of those silently stops taking effect |
+| sabnzbd | `config/sabnzbd/sabnzbd.ini` | SAB rewrites the ini on shutdown and versions it via `__version__`. `internal/clients` writes `[misc] api_key/complete_dir/script_dir`, `[[server1]]` news-server fields, and `pp`/`script` in every category — a rename in any of those silently stops taking effect |
 | gluetun | none (environment only) | env-var renames or removals break `docker-compose.yml` directly |
 | subliminal | `config/subliminal/` (provider cache only — safe to delete) | nothing stored. Our side is the CLI: `scripts/subtitle-fetch` passes `download --use-ctime --age -l` and `--cache-dir`, and the upgrade gate runs `subliminal --version` |
 | byparr | none | it is reached only through the FlareSolverr `/v1` protocol on port 8191 — a protocol change breaks Prowlarr's indexer proxy |
@@ -120,7 +124,7 @@ where notes only hint at it.
    loud changelog note.
 5. **SABnzbd — confirm the ini keys survive.** Boot the candidate against a copy
    of `defaults/sabnzbd/sabnzbd.ini`, stop it so it rewrites the file, and check
-   that `__version__` and every key `set-sab-config` writes are still present in
+   that `__version__` and every key `internal/clients` writes are still present in
    the same sections.
 6. **gluetun — diff env vars** against the seven `docker-compose.yml` sets.
 7. **byparr — verify the FlareSolverr contract.** `POST /v1` with
@@ -128,9 +132,9 @@ where notes only hint at it.
    return `status: ok` and a `solution` object carrying `status`, `url`,
    `response`, `cookies`, `headers`, and `userAgent`. Also time `/health`: it
    drives a real browser and is slow (~7.5s on byparr 3.x through the tunnel).
-   If a future version gets slower still, raise `HTTP_PROBE_TIMEOUT` in
-   `verify_services` — a probe that outruns the endpoint reports a healthy
-   solver as dead and rolls back a good upgrade.
+   If a future version gets slower still, raise the time limit in `fetch`
+   (`internal/stack`) — a probe that gives up first reports a healthy solver as
+   dead and rolls back a good upgrade.
 8. **subliminal — run the candidate's CLI.** `docker run --rm --entrypoint
    subliminal ghcr.io/diaoul/subliminal:<tag> download --help` must still list
    `--use-ctime`, `--age` and `-l`, and `subliminal --version` must succeed. Its

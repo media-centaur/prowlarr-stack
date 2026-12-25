@@ -44,6 +44,8 @@ type Conversation struct {
 	Env *envfile.File
 	// Installed: an earlier run got as far as a complete installation.
 	Installed bool
+	// Address is this computer's, for the browser the user has at hand.
+	Address string
 	// Command is what the user types to come back.
 	Command string
 }
@@ -256,7 +258,7 @@ func Show(u *ui.UI, r stack.Result) {
 
 func (c *Conversation) finish() {
 	c.UI.Heading("Ready.")
-	for _, page := range stack.Pages(c.Env, "localhost") {
+	for _, page := range stack.Pages(c.Env, c.Address) {
 		c.UI.Say(fmt.Sprintf("%-10s %s", page[0], page[1]))
 	}
 	c.UI.Say("",
