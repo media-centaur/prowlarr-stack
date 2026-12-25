@@ -9,6 +9,26 @@ All notable changes to prowlarr-stack are documented here. Format follows
 ### Changed
 ### Fixed
 
+## [1.6.0] - 2026-12-25
+
+### Added
+- **The installer can install Docker for you.** If Docker is missing, it shows the commands it would run and asks before running them. You no longer need `sqlite3` or `python3` to install.
+- **You can drag your VPN provider's WireGuard file into the terminal window,** instead of copying the VPN key out of it. Any provider that gives you a WireGuard file now works, also when it isn't in the installer's list.
+- **The installer asks for your Usenet account and tries the login right away.** You no longer have to enter it in SABnzbd afterwards.
+- **You can fix a wrong answer without starting over.** You see all your answers before anything is installed, and when the VPN or an account doesn't work you can correct it on the spot. If you stop halfway, paste the install command again to continue.
+- **You can set up a new computer straight from a backup.** Add `--restore` and the backup file to the install command, as the [backup guide](https://github.com/media-centaur/prowlarr-stack/blob/main/docs/backup.md) shows. Before, you had to install first and restore afterwards.
+- **You can install without being asked anything.** Write your answers in a file and add `--answers` and that file to the install command, as the [configuration guide](https://github.com/media-centaur/prowlarr-stack/blob/main/docs/configuration.md) shows.
+
+### Changed
+- **`./setup` is now how you change your answers.** It shows them and lets you change any of them; press Enter to check that everything works. It replaces `./setup --reconfigure` and `./install`, which no longer exist.
+- **Fewer questions.** The installer works out your network by itself, and picks another port when one is already in use.
+- **Downloads can go in a folder on your computer's main drive,** not only on a separate drive. If you choose one and later go back to v1.5.1 or older, first add the line `ALLOW_NON_MOUNTPOINT=1` to the file `~/prowlarr-stack/.env`.
+- **Other programs can no longer use the stack's Byparr on port 8191.** Byparr gets Prowlarr past Cloudflare's browser checks, and Prowlarr still uses it. You are only affected if you connected another program to that port yourself.
+
+### Fixed
+- **Windscribe did not work as the VPN provider.** To use it, run `./setup vpn` and choose a region.
+- **On a computer with several user accounts, the stack only worked for the account that was created first.** It now works for whichever account installs it.
+
 ## [1.5.1] - 2026-12-25
 
 ### Fixed
