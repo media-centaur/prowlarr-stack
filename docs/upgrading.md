@@ -20,8 +20,8 @@ itself back to the version you were on. Steps:
    the new version is verified.
 3. **Install** — replaces the code, leaving `.env` and `config/` where they are,
    then runs `setup --non-interactive` and pulls images.
-4. **Migrations** — runs any pending idempotent DB fixups (`migrations/`, tracked
-   in `config/.migrations`) while the stack is stopped.
+4. **Migrations** — runs any pending one-time changes (`migrations/`, tracked in
+   `config/.migrations`) while the stack is stopped. Most releases have none.
 5. **Verify** — restarts the stack, waits for gluetun to go healthy, then runs
    `./check`. It asserts that every service answers, that Prowlarr can connect to
    each download client, and that traffic is routed as configured. All three run
@@ -83,7 +83,11 @@ the new image expects.
 
 `./setup` seeds `config/` from `defaults/` **only when a file is absent**, so an
 upgrade never overwrites an operator's config. That is the whole reason
-migrations exist: nothing else rewrites state that already exists on disk.
+migrations exist, but they are the last resort. `./setup` runs before them on
+every update and already sets what the stack needs: Prowlarr's download clients,
+proxies and tags through its API, and the qBittorrent and SABnzbd settings files.
+Put a change there when it can go there. **A migration never edits Prowlarr's
+database:** by the time it runs, the new Prowlarr has already converted it.
 
 ### What state each image owns
 
@@ -93,7 +97,7 @@ version of that image wrote.
 
 | service | state it owns | what a bump can break |
 |---|---|---|
-| prowlarr | `config/prowlarr/prowlarr.db`, `config.xml` | Prowlarr migrates its own schema on start. Our migrations write into `DownloadClients`, `Tags`, and `IndexerProxies` — if those change shape, migration SQL breaks, including on fresh installs (which run the whole set) |
+| prowlarr | `config/prowlarr/prowlarr.db`, `config.xml` | Prowlarr migrates its own schema on start. `internal/prowlarr` configures it through the API (`/downloadclient`, `/indexerproxy`, `/tag`, `/indexer`). `scripts/settings-bundle` still reads and writes the `Indexers` and `Tags` tables directly |
 | qbittorrent | `qBittorrent.conf`, `categories.json`, `.fastresume` files | switching libtorrent line (v1 ↔ v2) invalidates resume data; config keys can be renamed across majors |
 | sabnzbd | `config/sabnzbd/sabnzbd.ini` | SAB rewrites the ini on shutdown and versions it via `__version__`. `internal/clients` writes `[misc] api_key/complete_dir/script_dir`, `[[server1]]` news-server fields, and `pp`/`script` in every category — a rename in any of those silently stops taking effect |
 | gluetun | none (environment only) | env-var renames or removals break `docker-compose.yml` directly |
@@ -111,13 +115,12 @@ where notes only hint at it.
    surfaces nightlies. For byparr, use its GitHub releases.
 2. **Read the upstream release notes** between the pinned and candidate tag,
    looking only for the state in the table above.
-3. **Prowlarr — diff the schema empirically.** Boot the candidate against a
-   *copy* of `defaults/prowlarr/prowlarr.db` on `--network none`, let it migrate,
-   then compare `.schema` for `DownloadClients`, `Tags`, and `IndexerProxies`
-   against the old DB, and re-run all of `migrations/` against the result. They
-   must all still be clean no-ops. Then **regenerate
-   `tests/fixtures/prowlarr.db.seeded`** the same way, so the migration tests run
-   against the schema installs will actually have.
+3. **Prowlarr — run setup and the settings bundle against it.** Boot the
+   candidate against a *copy* of a real `config/prowlarr`, compare `.schema` for
+   `Indexers` and `Tags` with the old DB, and round-trip `scripts/settings-bundle`.
+   `scripts/install-check` covers setup itself, on a fresh install and on an
+   update. Also start the *old* image on the converted DB: whether that works
+   decides what the changelog says about going back.
 4. **qBittorrent — confirm the libtorrent line is unchanged.** The tag encodes
    it (`5.2.4_v2.0.15` is libtorrent v2). Crossing v2 → v1 or back invalidates
    every operator's `.fastresume` data and needs an explicit migration plus a

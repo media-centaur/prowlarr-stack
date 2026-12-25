@@ -31,10 +31,7 @@ else
     scripts/tag-cf-indexers scripts/tag-vpn-indexers scripts/ship scripts/install-check
     tests/lib/fake_stack
     tests/lib/assert
-    migrations/0001-flaresolverr-orphan-tags
-    migrations/0002-flaresolverr-ensure-proxy-tag
-    migrations/0003-add-sabnzbd-download-client
-    migrations/0004-per-indexer-egress
+    migrations/[0-9]*
   )
   # Use --severity=warning to skip info/style noise; fix real warnings inline.
   sc_opts=(-x --severity=warning)

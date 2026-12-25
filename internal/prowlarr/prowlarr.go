@@ -133,6 +133,16 @@ func (c *Client) Tag(label string) (int, error) {
 	return created.id(), err
 }
 
+func (c *Client) tagIDs() ([]int, error) {
+	var tags []object
+	err := c.call("GET", "/tag", nil, &tags)
+	var ids []int
+	for _, t := range tags {
+		ids = append(ids, t.id())
+	}
+	return ids, err
+}
+
 // ensure sets fields on every record of one kind, or creates the record. When
 // name is given, only a record with that name counts: another one of the same
 // kind is the user's own.
@@ -140,6 +150,13 @@ func (c *Client) ensure(path, implementation, name string, tags []int, fields ma
 	var existing []object
 	if err := c.call("GET", path, nil, &existing); err != nil {
 		return err
+	}
+	var known []int
+	if len(tags) > 0 {
+		var err error
+		if known, err = c.tagIDs(); err != nil {
+			return err
+		}
 	}
 	found := false
 	for _, o := range existing {
@@ -150,10 +167,15 @@ func (c *Client) ensure(path, implementation, name string, tags []int, fields ma
 		for k, v := range fields {
 			o.setField(k, v)
 		}
-		// The stack's own proxy always carries its tag. One the user may have
-		// retagged only gets a tag when it has none, and so would do nothing.
-		if missing := without(tags, o.tags()); len(missing) > 0 && (name != "" || len(o.tags()) == 0) {
-			o["tags"] = append(o.tags(), missing...)
+		if len(tags) > 0 {
+			// A record can still carry a tag that was deleted, which no site has.
+			kept := slices.DeleteFunc(o.tags(), func(n int) bool { return !slices.Contains(known, n) })
+			// The stack's own proxy always carries its tag. One the user may have
+			// retagged only gets a tag when it has none, and so would do nothing.
+			if name != "" || len(kept) == 0 {
+				kept = append(kept, without(tags, kept)...)
+			}
+			o["tags"] = kept
 		}
 		if err := c.call("PUT", fmt.Sprintf("%s/%d?forceSave=true", path, o.id()), o, nil); err != nil {
 			return err

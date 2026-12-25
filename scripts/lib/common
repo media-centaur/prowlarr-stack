@@ -179,21 +179,6 @@ prompt_yes_no() {
   done
 }
 
-# write_compose_profiles <env_file>
-# Derives COMPOSE_PROFILES from the operator settings in <env_file> and writes
-# it back. COMPOSE_PROFILES is never set by hand: each optional feature owns
-# one setting, and its profile is listed exactly when that setting is set —
-#   vpn        VPN_SERVICE_PROVIDER   gluetun, byparr
-#   subtitles  SUBTITLE_LANGUAGES     subliminal
-# This is the single derivation; setup and migration 0004 both call it.
-write_compose_profiles() {
-  local env_file="$1" profiles=()
-  [[ -n "$(read_env_value "$env_file" VPN_SERVICE_PROVIDER)" ]] && profiles+=(vpn)
-  [[ -n "$(read_env_value "$env_file" SUBTITLE_LANGUAGES)" ]] && profiles+=(subtitles)
-  local IFS=,
-  write_env_value "$env_file" COMPOSE_PROFILES "${profiles[*]}"
-}
-
 # completed_container_path <host_path> <completed_dir>
 # Maps a host path inside COMPLETED_DIR to the path the containers see it at
 # (/downloads/completed/..., fixed by docker-compose.yml). Both sides are

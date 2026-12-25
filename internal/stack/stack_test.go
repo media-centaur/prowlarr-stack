@@ -127,7 +127,7 @@ func TestMissingDrive(t *testing.T) {
 func install(t *testing.T) *Stack {
 	t.Helper()
 	dir := t.TempDir()
-	for _, f := range []string{"defaults", "migrations", "docker-compose.yml", "docker-compose.qbt-vpn.yml"} {
+	for _, f := range []string{"defaults", "docker-compose.yml", "docker-compose.qbt-vpn.yml"} {
 		if out, err := exec.Command("cp", "-r", "../../"+f, dir).CombinedOutput(); err != nil {
 			t.Fatalf("%s", out)
 		}
@@ -140,10 +140,15 @@ func install(t *testing.T) *Stack {
 
 func TestSeedKeepsWhatIsThere(t *testing.T) {
 	s := install(t)
+	for _, id := range []string{"0002-b", "0001-a"} {
+		if err := write(s.path("migrations", id), "", 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.seed(); err != nil {
 		t.Fatal(err)
 	}
-	if done, _ := os.ReadFile(s.path("config/.migrations")); !strings.HasPrefix(string(done), "0001-") || !strings.Contains(string(done), "\n0004-") {
+	if done, _ := os.ReadFile(s.path("config/.migrations")); string(done) != "0001-a\n0002-b\n" {
 		t.Errorf("migrations: %q", done)
 	}
 	ini := s.path("config/sabnzbd/sabnzbd.ini")

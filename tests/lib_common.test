@@ -106,34 +106,4 @@ test_profile_active_is_false_without_an_env_file() {
   [[ $rc -ne 0 ]]
 }
 
-# --- write_compose_profiles ---
-
-_derive() {  # _derive <env-contents>; echoes the derived COMPOSE_PROFILES
-  local f; f=$(mktemp)
-  printf '%s\n' "$1" > "$f"
-  write_compose_profiles "$f"
-  read_env_value "$f" COMPOSE_PROFILES
-  rm -f "$f"
-}
-
-test_compose_profiles_unchanged_for_installs_without_subtitles() {
-  # The upgrade path: an existing install has no SUBTITLE_LANGUAGES, so the
-  # derived list must be exactly what it was before the feature existed.
-  [[ "$(_derive "VPN_SERVICE_PROVIDER=nordvpn")" == "vpn" ]]
-  [[ "$(_derive "VPN_SERVICE_PROVIDER=")" == "" ]]
-  [[ "$(_derive "DOWNLOADS_DIR=/tmp/d")" == "" ]]
-}
-
-test_compose_profiles_list_subtitles_when_languages_set() {
-  [[ "$(_derive "SUBTITLE_LANGUAGES=en")" == "subtitles" ]]
-  [[ "$(_derive "VPN_SERVICE_PROVIDER=nordvpn
-SUBTITLE_LANGUAGES=en,nl")" == "vpn,subtitles" ]]
-}
-
-test_compose_profiles_drop_subtitles_when_languages_cleared() {
-  [[ "$(_derive "COMPOSE_PROFILES=vpn,subtitles
-VPN_SERVICE_PROVIDER=nordvpn
-SUBTITLE_LANGUAGES=")" == "vpn" ]]
-}
-
 # --- validate_subtitle_languages ---

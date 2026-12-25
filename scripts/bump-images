@@ -15,24 +15,12 @@ source scripts/lib/common
 
 log_phase "bump-images"
 
-# Image repositories to bump. Maintainer-editable list.
-REPOS=(
-  "qmcgaw/gluetun"
-  "linuxserver/prowlarr"
-  "ghcr.io/thephaseless/byparr"
-  "linuxserver/qbittorrent"
-  "linuxserver/sabnzbd"
-  "ghcr.io/diaoul/subliminal"
-)
+mapfile -t REPOS < <(sed -nE 's|^ *image: *([^ :]+):.*|\1|p' docker-compose.yml)
 
 changed=0
 for repo in "${REPOS[@]}"; do
   # Extract current tag: find the line starting with "image: $repo:" and take everything after the colon-tag.
   current=$(grep -E "^\s*image:\s*${repo}:" docker-compose.yml | head -1 | sed -E "s|^.*${repo}:([^ ]+).*|\1|")
-  if [[ -z "$current" ]]; then
-    log_warn "$repo not found in docker-compose.yml — skipping"
-    continue
-  fi
   log_info "$repo currently pinned to: $current"
   new=$(prompt_with_default "  new tag (Enter to keep)" "$current")
   if [[ "$new" != "$current" ]]; then
@@ -59,8 +47,7 @@ fi
 echo ""
 log_warn "Pins edited — the bump is not done yet."
 log_info "Work the pre-bump checklist in docs/upgrading.md before releasing:"
-log_info "  - diff Prowlarr's schema and re-run migrations/ against it"
-log_info "  - regenerate tests/fixtures/prowlarr.db.seeded if Prowlarr moved"
+log_info "  - run setup and a settings-only round trip against the new Prowlarr"
 log_info "  - confirm qBittorrent's libtorrent line is unchanged"
 log_info "  - confirm SABnzbd's ini keys survive a boot+shutdown rewrite"
 log_info "  - verify byparr still speaks the FlareSolverr /v1 protocol"

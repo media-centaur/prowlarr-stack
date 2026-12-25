@@ -130,6 +130,32 @@ func TestSetProxiesLeavesTheUsersOwnAlone(t *testing.T) {
 	}
 }
 
+// A proxy whose only tag was deleted is used by no site.
+func TestSetProxiesReplacesTagsThatNoLongerExist(t *testing.T) {
+	f := &fake{lists: map[string][]object{
+		"/tag": {{"id": 7.0, "label": "custom"}},
+		"/indexerproxy": {
+			{"id": 1.0, "implementation": "FlareSolverr", "name": "Gone", "tags": []any{3.0}, "fields": []any{}},
+			{"id": 2.0, "implementation": "FlareSolverr", "name": "Partly gone", "tags": []any{3.0, 7.0}, "fields": []any{}},
+		},
+	}}
+	c := f.client(t)
+	if err := c.SetProxies(); err != nil {
+		t.Fatal(err)
+	}
+	solver, err := c.Tag(SolverTag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := f.lists["/indexerproxy"]
+	if got := list[0].tags(); !slices.Equal(got, []int{solver}) {
+		t.Errorf("gone: %v, want [%d]", got, solver)
+	}
+	if got := list[1].tags(); !slices.Equal(got, []int{7}) {
+		t.Errorf("partly gone: %v", got)
+	}
+}
+
 func sites() map[string][]object {
 	return map[string][]object{
 		"/tag": {{"id": 5.0, "label": "vpn"}, {"id": 6.0, "label": "byparr"}},
