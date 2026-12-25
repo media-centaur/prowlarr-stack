@@ -104,58 +104,99 @@ case "$MODE" in
   disable-auto) disable_auto; exit 0 ;;
 esac
 
-# Download release <version> to <tmp>, verify checksum + archive safety, and
-# swap its code into the install dir, preserving .env/.envrc/config and MANIFEST.
-# Does NOT run setup, pull images, or start the stack — callers do that.
-fetch_and_swap_code() {
+# --- the update transaction ---
+#
+# .update/ exists from just before the first change until the new version is
+# verified. It holds everything needed to go back, so neither a failed
+# download nor a power cut can strand an install:
+#   rollback.tar.gz   a full ./backup of the settings
+#   previous/         the previous version's code
+# previous/ appears complete or not at all, so its presence is what says an
+# update was under way. Settings (.env, config/) are never moved.
+TXN=".update"
+
+# What is not code, and so stays in place whichever version is installed.
+KEEP=(.env .envrc config MANIFEST "$TXN" '.env.pre-restore-*' 'config.pre-restore-*')
+
+# clear_code — removes the installed version's code.
+clear_code() {
+  local name keep=()
+  for name in "${KEEP[@]}"; do keep+=(! -name "$name"); done
+  find . -maxdepth 1 -mindepth 1 "${keep[@]}" -exec rm -rf {} +
+}
+
+# fetch_release <version> <tmp> — downloads, verifies and unpacks a release
+# into <tmp>. Touches nothing in the install.
+fetch_release() {
   local version="$1" tmp="$2"
   local tarball="prowlarr-stack-${version}.tar.gz"
-  local url_tar="https://github.com/$REPO_SLUG/releases/download/${version}/${tarball}"
-  local url_sum="https://github.com/$REPO_SLUG/releases/download/${version}/SHA256SUMS"
+  local base="https://github.com/$REPO_SLUG/releases/download/${version}"
 
   log_phase "downloading $version"
-  run curl -fsSL --max-time 60 -o "$tmp/$tarball" "$url_tar"
-  run curl -fsSL --max-time 30 -o "$tmp/SHA256SUMS" "$url_sum"
+  run curl -fsSL --max-time 60 -o "$tmp/$tarball" "$base/$tarball" || die "could not download $version — nothing was changed"
+  run curl -fsSL --max-time 30 -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || die "could not download $version — nothing was changed"
 
-  log_phase "verifying checksum"
+  log_phase "verifying download"
+  [[ $DRY_RUN -eq 1 ]] && return 0
+  (cd "$tmp" && sha256sum -c SHA256SUMS) || die "checksum mismatch — nothing was changed"
+  local bad
+  bad=$(tar tzf "$tmp/$tarball" | awk -v p="prowlarr-stack-${version}/" '
+    /^\// { print "absolute path: "$0; exit }
+    /\.\./ { print "parent-ref:    "$0; exit }
+    $0 !~ "^"p { print "bad prefix:    "$0; exit }
+    { next }
+  ')
+  [[ -z "$bad" ]] || die "tarball rejected: $bad"
+  tar xzf "$tmp/$tarball" -C "$tmp"
+}
+
+# begin_transaction <tmp> — records the way back.
+begin_transaction() {
+  local tmp="$1"
+  log_phase "keeping a copy of the current version"
+  run ./backup --yes --output "$tmp/rollback.tar.gz"
+  [[ $DRY_RUN -eq 1 ]] && return 0
+  rm -rf "$TXN"
+  mkdir -m 700 "$TXN"
+  mv "$tmp/rollback.tar.gz" "$TXN/"
+  mkdir "$TXN/copying"
+  local name keep=()
+  for name in "${KEEP[@]}"; do keep+=(! -name "$name"); done
+  find . -maxdepth 1 -mindepth 1 "${keep[@]}" -exec cp -a {} "$TXN/copying/" \;
+  mv "$TXN/copying" "$TXN/previous"
+}
+
+# install_release <version> <tmp> — swaps in the code, then sets it up, starts
+# it and verifies it. Returns 1 at the first step that fails: it is called
+# where set -e does not apply.
+install_release() {
+  local version="$1" tmp="$2"
+
+  log_phase "installing $version"
   if [[ $DRY_RUN -eq 0 ]]; then
-    (cd "$tmp" && sha256sum -c SHA256SUMS) || die "checksum mismatch — aborting"
+    clear_code || return 1
+    cp -a "$tmp/prowlarr-stack-$version/." ./ || return 1
+    write_manifest "$(pwd)" "$version" || return 1
   fi
 
-  log_phase "validating archive safety"
-  if [[ $DRY_RUN -eq 0 ]]; then
-    local bad
-    bad=$(tar tzf "$tmp/$tarball" | awk -v p="prowlarr-stack-${version}/" '
-      /^\// { print "absolute path: "$0; exit }
-      /\.\./ { print "parent-ref:    "$0; exit }
-      $0 !~ "^"p { print "bad prefix:    "$0; exit }
-      { next }
-    ')
-    [[ -z "$bad" ]] || die "tarball rejected: $bad"
-  fi
+  log_phase "re-running setup (non-interactive)"
+  run ./setup --non-interactive || return 1
 
-  log_phase "preserving state"
-  run mkdir -p "$tmp/preserve"
-  if [[ -f .env ]]; then run mv .env "$tmp/preserve/"; fi
-  if [[ -f .envrc ]]; then run mv .envrc "$tmp/preserve/"; fi
-  if [[ -d config ]]; then run mv config "$tmp/preserve/"; fi
+  log_phase "pulling images"
+  run docker compose pull || return 1
 
-  log_phase "swapping in $version"
-  run tar xzf "$tmp/$tarball" -C "$tmp"
-  if [[ $DRY_RUN -eq 0 ]]; then
-    find . -maxdepth 1 -mindepth 1 ! -name MANIFEST -exec rm -rf {} +
-    cp -a "$tmp/prowlarr-stack-$version/." ./
-  fi
+  # Migrations run while the stack is stopped, against the live config.
+  log_phase "migrations"
+  run stack_stop || return 1
+  run ./scripts/run-migrations "$(pwd)" || return 1
 
-  log_phase "restoring state"
-  if [[ -f "$tmp/preserve/.env" ]]; then run mv "$tmp/preserve/.env" ./; fi
-  if [[ -f "$tmp/preserve/.envrc" ]]; then run mv "$tmp/preserve/.envrc" ./; fi
-  if [[ -d "$tmp/preserve/config" ]]; then run mv "$tmp/preserve/config" ./; fi
+  log_phase "restarting stack"
+  run stack_start || return 1
 
-  log_phase "refreshing MANIFEST"
-  if [[ $DRY_RUN -eq 0 ]]; then
-    write_manifest "$(pwd)" "$version"
-  fi
+  [[ $DRY_RUN -eq 1 ]] && return 0
+  log_phase "verifying"
+  wait_for_tunnel_if_configured 60 || return 1
+  ./check
 }
 
 # Optional failure notification. If UPDATE_NOTIFY_CMD is set in .env, invoke it
@@ -168,20 +209,20 @@ notify_update_failure() {
   bash -c "$cmd" "notify" "$msg" || log_warn "notify command failed"
 }
 
-# Roll the install back to <prev> using the pre-flight backup <backup>.
-# Re-swaps the previous release code, then reuses ./restore to put back the
-# pre-upgrade config/.env and re-run setup + start + verify.
-rollback_to() {
-  local prev="$1" backup="$2"
-  log_warn "verification failed — rolling back to $prev"
-  local rtmp; rtmp=$(mktemp -d)
-  # shellcheck disable=SC2064
-  trap "rm -rf '$rtmp'" RETURN
-  fetch_and_swap_code "$prev" "$rtmp"
-  log_phase "restoring pre-upgrade state"
-  if ! ./restore "$backup" --yes; then
-    die "ROLLBACK FAILED — install left on $prev code with pre-upgrade backup at $backup; restore manually with: ./restore '$backup' --yes"
+# roll_back <reason> — puts the previous version and its settings back from
+# .update/, then exits 1. Needs no network. .update/ is kept until it has
+# worked, so running ./update again repeats it.
+roll_back() {
+  trap '' INT TERM
+  local prev; prev=$(cat "$TXN/previous/.version")
+  log_warn "$1 — going back to $prev"
+  clear_code
+  cp -a "$TXN/previous/." ./
+  if ! ./restore "$TXN/rollback.tar.gz" --yes --no-rollback-snapshot; then
+    notify_update_failure "upgrade failed, and so did going back to $prev"
+    die "ROLLBACK FAILED — $prev and your settings are kept in $(pwd)/$TXN. Fix the problem above, then run ./update to try again"
   fi
+  rm -rf "$TXN"
   log_ok "rolled back" "$prev"
   notify_update_failure "upgrade failed; rolled back to $prev"
   die "upgrade aborted and rolled back to $prev"
@@ -189,6 +230,19 @@ rollback_to() {
 
 # --- Release mode ---
 release_mode_update() {
+  # One at a time: a second run would read the first one's .update/ as an
+  # update that never finished, and undo it.
+  exec 9< .
+  flock -n 9 || die "another update is running"
+
+  if [[ -d "$TXN/previous" ]]; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      log_warn "an earlier update did not finish; running ./update goes back to $(cat "$TXN/previous/.version") first"
+    else
+      roll_back "an earlier update did not finish"
+    fi
+  fi
+
   local current target
   current=$(cat .version)
   log_info "current version: $current"
@@ -220,46 +274,26 @@ release_mode_update() {
   # Global (not local) so the EXIT trap can still see it and clean up after the
   # function returns; under set -u a local would be unbound at script-exit time.
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT TERM
 
-  # Pre-flight: snapshot mutable state so we can roll back. ./backup stops the
-  # stack (consistent SQLite), replacing a separate stop step.
-  log_phase "pre-flight backup"
-  run ./backup --yes --output "$tmp/rollback.tar.gz"
+  fetch_release "$target" "$tmp"
+  begin_transaction "$tmp"
 
-  fetch_and_swap_code "$target" "$tmp"
-
-  log_phase "re-running setup (non-interactive)"
-  run ./setup --non-interactive
-
-  log_phase "pulling images"
-  run docker compose pull
-
-  # Migrations run while the stack is stopped, against the restored config.
-  # setup may have started the stack; stop it before mutating the DB.
-  log_phase "migrations"
-  if [[ $DRY_RUN -eq 0 ]]; then
-    systemctl --user stop prowlarr-stack 2>/dev/null || true
+  if [[ $NO_ROLLBACK -eq 0 && $DRY_RUN -eq 0 ]]; then
+    trap 'roll_back "interrupted"' INT TERM
   fi
-  if ! run ./scripts/run-migrations "$(pwd)"; then
-    if [[ $NO_ROLLBACK -eq 1 ]]; then die "migration failed (--no-rollback: leaving broken state)"; fi
-    rollback_to "$current" "$tmp/rollback.tar.gz"
-  fi
-
-  log_phase "restarting stack"
-  run systemctl --user restart prowlarr-stack
-
-  if [[ $DRY_RUN -eq 0 ]]; then
-    log_phase "verifying (gluetun health + isolation)"
-    local ok=1
-    if ! wait_for_tunnel_if_configured 60; then ok=0; fi
-    if [[ $ok -eq 1 ]] && ! ./check; then ok=0; fi
-    if [[ $ok -eq 0 ]]; then
-      if [[ $NO_ROLLBACK -eq 1 ]]; then die "verification failed (--no-rollback: leaving broken state)"; fi
-      rollback_to "$current" "$tmp/rollback.tar.gz"
+  if ! install_release "$target" "$tmp"; then
+    if [[ $NO_ROLLBACK -eq 1 ]]; then
+      rm -rf "$TXN"
+      die "upgrade failed (--no-rollback: leaving broken state)"
     fi
-    log_ok "upgrade" "$target verified healthy"
+    roll_back "the update to $target failed"
   fi
+  trap - INT TERM
+  [[ $DRY_RUN -eq 1 ]] && return 0
+  rm -rf "$TXN"
+  log_ok "upgrade" "$target verified healthy"
 }
 
 # --- Dev mode (git) ---
@@ -279,7 +313,7 @@ dev_mode_update() {
     log_phase "migrations"
     run ./scripts/run-migrations "$(pwd)"
     log_phase "restarting stack"
-    run systemctl --user restart prowlarr-stack
+    run stack_start
 
     if [[ $DRY_RUN -eq 0 ]]; then
       log_phase "waiting for gluetun tunnel (up to 60s)"

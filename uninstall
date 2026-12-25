@@ -104,8 +104,8 @@ fi
 # --- execute ---
 
 log_phase "stopping stack"
-systemctl --user stop prowlarr-stack 2>/dev/null || log_warn "systemctl stop failed or service not running"
-log_ok "systemd" "stopped"
+stack_stop || log_warn "the stack did not stop cleanly — check: docker ps -a"
+log_ok "stack" "stopped"
 
 systemctl --user disable prowlarr-stack 2>/dev/null || true
 systemctl --user disable --now prowlarr-stack-tunnel-watch 2>/dev/null || true

@@ -13,27 +13,28 @@ source repo + tags.
 This is a **transaction** — it either lands on the new version healthy, or rolls
 itself back to the version you were on. Steps:
 
-1. **Pre-flight backup** — stops the stack and snapshots `.env` + `config/` (so a
-   failure is recoverable).
-2. **Fetch + verify** — downloads the latest GitHub release, checks its SHA256,
-   validates the archive, and swaps in the new code while preserving your
-   `.env`/`config/`.
-3. **Setup + images** — re-runs `setup --non-interactive`, pulls images.
+1. **Download** — fetches the release, checks its SHA256 and unpacks it to a
+   temporary directory. Nothing in the install changes if this fails.
+2. **Keep the way back** — backs up `.env` + `config/` and copies the current
+   version's code into `.update/` in the install directory. It stays there until
+   the new version is verified.
+3. **Install** — replaces the code, leaving `.env` and `config/` where they are,
+   then runs `setup --non-interactive` and pulls images.
 4. **Migrations** — runs any pending idempotent DB fixups (`migrations/`, tracked
-   in `config/.migrations`).
-5. **Verify** — waits for gluetun to go healthy, then runs `./check`, which is
-   the **upgrade gate**: the check whose exit status decides whether the new
-   version stands or is rolled back. It asserts two things, both fatal:
-   *service health* (Prowlarr's `/ping`, byparr's `/health`, and SABnzbd's
-   version endpoint all answer, and `subliminal --version` runs when subtitle
-   fetching is on, with a retry window that absorbs slow starts)
-   and *VPN isolation* (Prowlarr via the tunnel, qBittorrent per its mode).
-   Both run even when the first fails, so one invocation reports everything
-   that is broken.
-6. **Auto-rollback** — if a migration fails, gluetun never goes healthy, or
-   either half of the upgrade gate fails, the install is restored to the previous
-   release from the pre-flight backup and restarted. A rollback that itself fails
-   exits loudly with the backup path so you can `./restore` by hand.
+   in `config/.migrations`) while the stack is stopped.
+5. **Verify** — restarts the stack, waits for gluetun to go healthy, then runs
+   `./check`. It asserts that every service answers, that Prowlarr can connect to
+   each download client, and that traffic is routed as configured. All three run
+   even when the first fails, so one invocation reports everything that is broken.
+6. **Roll back on failure** — if any step from 3 on fails, or you press Ctrl+C,
+   the previous version and its settings are put back from `.update/`. This needs
+   no network.
+
+If the computer loses power or the update is killed, `.update/` is still there,
+and the next `./update` goes back to the previous version before doing anything
+else. The same applies when going back itself fails: fix what it reports and run
+`./update` again. In the rare case that `./update` is missing too, put it back with
+`cp -a .update/previous/. .` first.
 
 ### Flags
 

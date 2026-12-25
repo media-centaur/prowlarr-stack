@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-systemctl --user stop prowlarr-stack
-systemctl --user status prowlarr-stack --no-pager
+cd "$(dirname "$0")/.."
+# shellcheck source=lib/common
+source scripts/lib/common
+
+stack_stop
+log_ok "prowlarr-stack" "stopped"

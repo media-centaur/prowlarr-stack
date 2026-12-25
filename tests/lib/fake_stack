@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# An installed stack in a temporary directory, for tests that run the real
+# entry points (update, backup, restore, scripts/stop ...) end to end.
+#
+# docker, systemctl and curl are replaced on PATH, so nothing reaches the host's
+# stack or the network. State lives in $FAKE:
+#   calls                every docker/systemctl call, in order
+#   unit-active          exists while the systemd unit is active
+#   containers-running   exists while containers run
+#   releases/            what the fake curl downloads
+#   fail-<name>          makes that step fail: pull, setup-<version>,
+#                        check-<version>, unit-start
+
+FAKE_REPO_ROOT=$(pwd)
+
+fake_stack_up() {
+  FAKE=$(mktemp -d); export FAKE
+  mkdir -p "$FAKE/bin" "$FAKE/releases" "$FAKE/home"
+  : > "$FAKE/calls"
+  export HOME="$FAKE/home" XDG_STATE_HOME="$FAKE/home/state" XDG_CONFIG_HOME="$FAKE/home/config"
+  export PATH="$FAKE/bin:$PATH"
+
+  cat > "$FAKE/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+echo "systemctl $*" >> "$FAKE/calls"
+case " $* " in
+  *" is-active "*) [[ -e "$FAKE/unit-active" ]] || exit 3 ;;
+  *" prowlarr-stack-"*) ;;
+  *" stop "*)
+    # As systemd does: ExecStop runs only for a unit that is active.
+    if [[ -e "$FAKE/unit-active" ]]; then rm -f "$FAKE/unit-active" "$FAKE/containers-running"; fi ;;
+  *" start "*|*" restart "*)
+    [[ -e "$FAKE/fail-unit-start" ]] && exit 1
+    touch "$FAKE/unit-active" "$FAKE/containers-running" ;;
+esac
+exit 0
+STUB
+
+  cat > "$FAKE/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "docker $*" >> "$FAKE/calls"
+case " $* " in
+  *" compose ps "*) [[ -e "$FAKE/containers-running" ]] && echo abc123 ;;
+  *" compose down "*) rm -f "$FAKE/containers-running" ;;
+  *" compose pull "*) [[ -e "$FAKE/fail-pull" ]] && exit 1 ;;
+  *" --no-start "*) ;;
+  *" compose up "*) touch "$FAKE/containers-running" ;;
+esac
+exit 0
+STUB
+
+  cat > "$FAKE/bin/journalctl" <<'STUB'
+#!/usr/bin/env bash
+echo "the unit's log"
+STUB
+
+  cat > "$FAKE/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+out="" url=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    --max-time) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+echo "curl $url" >> "$FAKE/calls"
+version=$(basename "$(dirname "$url")")
+src="$FAKE/releases/$version/$(basename "$url")"
+[[ -f "$src" ]] || exit 22
+cp "$src" "$out"
+STUB
+  chmod +x "$FAKE/bin/"*
+}
+
+fake_stack_down() { rm -rf "$FAKE"; }
+
+# fake_code <dir> <version> — a release's code: the real entry points, with
+# setup and check replaced by ones that record themselves and fail on request.
+fake_code() {
+  local dir="$1" version="$2"
+  mkdir -p "$dir/scripts/lib" "$dir/migrations"
+  cp "$FAKE_REPO_ROOT"/{update,backup,restore} "$dir/"
+  cp "$FAKE_REPO_ROOT"/scripts/{run-migrations,start,stop,restart} "$dir/scripts/"
+  cp "$FAKE_REPO_ROOT/scripts/lib/common" "$dir/scripts/lib/common"
+  echo "services: {}" > "$dir/docker-compose.yml"
+  echo "$version" > "$dir/.version"
+  echo "$version" > "$dir/only-in-$version"
+  local step
+  for step in setup check; do
+    cat > "$dir/$step" <<STUB
+#!/usr/bin/env bash
+echo "$step $version \$*" >> "\$FAKE/calls"
+[[ ! -e "\$FAKE/fail-$step-$version" ]]
+STUB
+    chmod +x "$dir/$step"
+  done
+}
+
+# fake_install <version> — sets INSTALL to an installed, running stack.
+fake_install() {
+  INSTALL="$FAKE/home/prowlarr-stack"
+  fake_code "$INSTALL" "$1"
+  mkdir -p "$INSTALL/config/prowlarr"
+  echo "original-db" > "$INSTALL/config/prowlarr/prowlarr.db"
+  echo "WIREGUARD_PRIVATE_KEY=the-original-key" > "$INSTALL/.env"
+  touch "$FAKE/unit-active" "$FAKE/containers-running"
+}
+
+# fake_release <version> — makes a version downloadable.
+fake_release() {
+  local version="$1" name="prowlarr-stack-$1" out="$FAKE/releases/$1"
+  mkdir -p "$out" "$FAKE/build"
+  fake_code "$FAKE/build/$name" "$version"
+  tar czf "$out/$name.tar.gz" -C "$FAKE/build" "$name"
+  (cd "$out" && sha256sum "$name.tar.gz" > SHA256SUMS)
+}

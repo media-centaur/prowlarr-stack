@@ -182,11 +182,9 @@ fi
 # Runs for --settings-only too: the importer opens prowlarr.db read-WRITE
 # (unlike the exporter), so a running Prowlarr holding the same file is a
 # real consistency risk, not just a WAL nicety.
-STACK_WAS_RUNNING=0
-if systemctl --user is-active --quiet prowlarr-stack 2>/dev/null; then
-  STACK_WAS_RUNNING=1
+if stack_running; then
   log_phase "stopping stack"
-  systemctl --user stop prowlarr-stack
+  stack_stop
   log_ok "prowlarr-stack" "stopped"
 fi
 
@@ -275,10 +273,6 @@ else
     echo "  ${COLOR_DIM}rollback (if needed):${COLOR_RESET}"
     [[ -e "$ENV_SNAPSHOT" ]] && echo "    mv $ENV_SNAPSHOT .env"
     [[ -e "$CONFIG_SNAPSHOT" ]] && echo "    rm -rf config && mv $CONFIG_SNAPSHOT config"
-    echo "    systemctl --user restart prowlarr-stack"
+    echo "    ./scripts/restart"
   fi
 fi
-
-# Note: STACK_WAS_RUNNING is informational — setup --non-interactive already
-# starts the stack via Phase 9 of setup, so we don't need to start it here.
-: "$STACK_WAS_RUNNING"

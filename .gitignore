@@ -4,6 +4,7 @@ downloads/
 .envrc
 .version
 MANIFEST
+.update/
 tests/fixtures/*.tmp
 
 # Backup tarballs contain WireGuard private keys and qBittorrent passwords —

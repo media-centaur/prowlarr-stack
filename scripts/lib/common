@@ -827,6 +827,38 @@ gluetun_health_status() {
   docker inspect --format '{{.State.Health.Status}}' gluetun 2>/dev/null || echo "missing"
 }
 
+# --- stack lifecycle ---
+# The systemd unit is what starts the containers, so one thing knows whether
+# they are meant to be up. Asking the unit whether they are is not enough,
+# though: containers started any other way (by hand, or by a release before
+# this one) leave it inactive, and a database is only safe to copy or replace
+# once the containers themselves have stopped. All three run from the install
+# directory. COMPOSE_PROFILES='*' covers a service whose feature was since
+# turned off.
+
+# stack_running — true when any of the stack's containers is running.
+stack_running() {
+  [[ -n "$(COMPOSE_PROFILES='*' docker compose ps -q 2>/dev/null)" ]]
+}
+
+# stack_stop — stops the unit, then any container it did not account for.
+stack_stop() {
+  systemctl --user stop prowlarr-stack-tunnel-watch 2>/dev/null || true
+  systemctl --user stop prowlarr-stack 2>/dev/null || true
+  if stack_running; then
+    COMPOSE_PROFILES='*' docker compose down
+  fi
+}
+
+# stack_start — starts or restarts the containers through the unit. Shows the
+# unit's log when that fails, since systemctl itself only names the unit.
+stack_start() {
+  systemctl --user restart prowlarr-stack && return 0
+  log_fail "prowlarr-stack.service" "did not start"
+  journalctl --user -u prowlarr-stack -n 15 --no-pager -o cat 2>/dev/null | sed 's/^/      /' >&2
+  return 1
+}
+
 # --- tunnel watch ---
 # A tunneled qBittorrent shares gluetun's network. When the tunnel drops,
 # gluetun's firewall cuts qBittorrent off, but its web UI still answers and

@@ -503,7 +503,8 @@ STACK_DIR="$(pwd)"
 SERVICE_DIR="$HOME/.config/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/prowlarr-stack.service"
 mkdir -p "$SERVICE_DIR"
-sed "s|/path/to/media-centaur/prowlarr-stack|$STACK_DIR|g" \
+sed -e "s|/path/to/media-centaur/prowlarr-stack|$STACK_DIR|g" \
+    -e "s|/usr/bin/docker|$(command -v docker)|g" \
   defaults/prowlarr-stack.service > "$SERVICE_FILE"
 
 # Add RequiresMountsFor under [Unit] when the paths are real kernel mountpoints.
@@ -538,19 +539,36 @@ fi
 
 # --- Phase 9: start stack ---
 log_phase "starting stack"
+# Create the containers here, then start them through the unit. Creating them
+# first downloads the images in the foreground, where the progress shows and
+# the unit's start timeout does not apply.
+#
 # --force-recreate replaces any pre-existing same-named containers, so stale
 # bind mounts get re-resolved to the current host inode. This matters when a
 # user does `rm -rf ~/prowlarr-stack && reinstall` while the stack is up:
 # the kernel keeps the old (now-orphaned) inode attached to the running
-# container's mount, and a plain `docker compose up -d` is a no-op because
-# the container exists. Without --force-recreate, Prowlarr writes its API
-# key into a phantom directory that no longer exists on the host.
+# container's mount, and without it Prowlarr writes its API key into a phantom
+# directory that no longer exists on the host.
 # --remove-orphans drops containers for services no longer in the compose file
 # (e.g. the old `flaresolverr` container after the byparr rename). Safe here:
 # docker reads the full active set from COMPOSE_FILE in .env, so the qbt-vpn
 # overlay's containers are part of the project, not orphans.
-docker compose up -d --force-recreate --remove-orphans
-log_ok "containers" "started (recreated for fresh bind mounts)"
+docker compose up --no-start --force-recreate --remove-orphans
+# A feature that was just turned off leaves its container running: compose
+# does not count a service with an inactive profile as an orphan. stack_stop
+# covers every profile.
+stack_stop
+if ! stack_start; then
+  # byparr and a tunneled qBittorrent wait for the tunnel, so a VPN that does
+  # not connect fails the start as a whole.
+  if [[ -n "$provider" && "$(gluetun_health_status)" != "healthy" ]]; then
+    log_info "last 20 lines of gluetun log:"
+    docker logs --tail 20 gluetun 2>&1 | sed 's/^/      /' >&2
+    die "aborting — VPN tunnel failed to establish"
+  fi
+  die "the stack did not start — see above"
+fi
+log_ok "containers" "started"
 
 # --- Phase 10: wait for tunnel ---
 # Skipped entirely without a provider — gluetun is absent from the compose
@@ -566,8 +584,8 @@ if [[ -n "$provider" ]]; then
     die "aborting — VPN tunnel failed to establish"
   fi
 
-  # Started here, with the tunnel up, rather than with the unit's install:
-  # setup starts the containers itself, not through prowlarr-stack.service.
+  # The unit starts the watch too, but while the tunnel is still connecting;
+  # restart it so it begins from the tunnel being up.
   if tunnel_watch_wanted "$provider" "$qbt_use_vpn"; then
     systemctl --user restart prowlarr-stack-tunnel-watch.service
     log_ok "tunnel watch" "running"

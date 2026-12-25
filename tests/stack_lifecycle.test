@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Stop, backup and restore act on the containers that are running, however
+# they were started.
+set -u
+# shellcheck source=lib/fake_stack
+source "./tests/lib/fake_stack"
+
+# Containers up, systemd unit inactive: how ./setup used to leave a new install.
+_running_outside_the_unit() {
+  fake_stack_up
+  trap fake_stack_down EXIT
+  fake_install v1.0.0
+  rm "$FAKE/unit-active"
+}
+
+test_stop_stops_containers_started_outside_the_unit() {
+  _running_outside_the_unit
+  "$INSTALL/scripts/stop"
+  [[ ! -e "$FAKE/containers-running" ]]
+}
+
+test_backup_stops_the_containers_and_starts_them_again() {
+  _running_outside_the_unit
+  "$INSTALL/backup" --yes --output "$FAKE/b.tar.gz"
+  grep -q "compose down" "$FAKE/calls"
+  [[ -e "$FAKE/containers-running" && -e "$FAKE/unit-active" ]]
+}
+
+test_backup_leaves_a_stopped_stack_stopped() {
+  _running_outside_the_unit
+  rm "$FAKE/containers-running"
+  "$INSTALL/backup" --yes --output "$FAKE/b.tar.gz"
+  [[ ! -e "$FAKE/containers-running" ]]
+}
+
+test_restore_stops_the_containers_before_replacing_settings() {
+  _running_outside_the_unit
+  "$INSTALL/backup" --yes --output "$FAKE/b.tar.gz"
+  rm "$FAKE/unit-active"
+  : > "$FAKE/calls"
+  "$INSTALL/restore" "$FAKE/b.tar.gz" --yes
+  local down setup
+  down=$(grep -n "compose down" "$FAKE/calls" | head -1 | cut -d: -f1)
+  setup=$(grep -n "^setup" "$FAKE/calls" | head -1 | cut -d: -f1)
+  [[ "$down" -lt "$setup" ]]
+}
+
+test_stack_start_goes_through_the_unit() {
+  fake_stack_up
+  trap fake_stack_down EXIT
+  source ./scripts/lib/common
+  stack_start
+  [[ -e "$FAKE/unit-active" && -e "$FAKE/containers-running" ]]
+}
+
+test_stack_start_shows_the_units_log_when_it_fails() {
+  fake_stack_up
+  trap fake_stack_down EXIT
+  source ./scripts/lib/common
+  touch "$FAKE/fail-unit-start"
+  local out
+  if out=$(stack_start 2>&1); then return 1; fi
+  [[ "$out" == *"the unit's log"* ]]
+}

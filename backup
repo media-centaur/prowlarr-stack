@@ -144,10 +144,10 @@ fi
 # there's no WAL-consistency risk to guard against.
 STACK_WAS_RUNNING=0
 if [[ $SETTINGS_ONLY -eq 0 && $NO_STOP -eq 0 ]]; then
-  if systemctl --user is-active --quiet prowlarr-stack 2>/dev/null; then
+  if stack_running; then
     STACK_WAS_RUNNING=1
     log_phase "stopping stack"
-    systemctl --user stop prowlarr-stack
+    stack_stop
     log_ok "prowlarr-stack" "stopped"
   else
     log_info "stack not running — skipping stop"
@@ -159,7 +159,7 @@ fi
 restart_if_was_running() {
   if [[ $STACK_WAS_RUNNING -eq 1 ]]; then
     log_phase "restarting stack"
-    systemctl --user start prowlarr-stack || log_warn "failed to restart prowlarr-stack — start manually with: systemctl --user start prowlarr-stack"
+    stack_start || log_warn "failed to restart prowlarr-stack — start manually with: ./scripts/start"
   fi
 }
 trap 'restart_if_was_running' EXIT

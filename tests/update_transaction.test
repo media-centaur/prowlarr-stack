@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# ./update ends on a version that works, with the settings it started with,
+# whatever step fails or is interrupted.
+set -u
+# shellcheck source=lib/fake_stack
+source "./tests/lib/fake_stack"
+
+_ready() {
+  fake_stack_up
+  trap fake_stack_down EXIT
+  fake_install v1.0.0
+  fake_release v2.0.0
+}
+
+_update() { "$INSTALL/update" --version v2.0.0 --yes; }
+
+_assert_on() {
+  [[ "$(cat "$INSTALL/.version")" == "$1" ]]
+  [[ -f "$INSTALL/only-in-$1" ]]
+}
+
+_assert_settings_kept() {
+  grep -q "the-original-key" "$INSTALL/.env"
+  grep -q "original-db" "$INSTALL/config/prowlarr/prowlarr.db"
+}
+
+_assert_rolled_back() {
+  _assert_on v1.0.0
+  _assert_settings_kept
+  [[ ! -e "$INSTALL/only-in-v2.0.0" ]]
+  grep -q "^setup v1.0.0" "$FAKE/calls"
+}
+
+test_update_lands_on_the_new_version_and_leaves_nothing_behind() {
+  _ready
+  _update
+  _assert_on v2.0.0
+  _assert_settings_kept
+  [[ ! -e "$INSTALL/only-in-v1.0.0" ]]
+  [[ ! -e "$INSTALL/.update" ]]
+}
+
+test_failed_setup_rolls_back() {
+  _ready
+  touch "$FAKE/fail-setup-v2.0.0"
+  refute _update
+  _assert_rolled_back
+}
+
+test_failed_image_download_rolls_back() {
+  _ready
+  touch "$FAKE/fail-pull"
+  refute _update
+  _assert_rolled_back
+}
+
+test_failed_restart_rolls_back() {
+  _ready
+  touch "$FAKE/fail-unit-start"
+  refute _update
+  _assert_rolled_back
+}
+
+test_failed_check_rolls_back() {
+  _ready
+  touch "$FAKE/fail-check-v2.0.0"
+  refute _update
+  _assert_rolled_back
+  [[ ! -e "$INSTALL/.update" ]]
+}
+
+test_failed_download_changes_nothing() {
+  _ready
+  rm "$FAKE/releases/v2.0.0/prowlarr-stack-v2.0.0.tar.gz"
+  refute _update
+  _assert_on v1.0.0
+  _assert_settings_kept
+  refute_grep "^setup" "$FAKE/calls"
+}
+
+test_rollback_needs_no_download() {
+  # The connection may be what failed.
+  _ready
+  touch "$FAKE/fail-check-v2.0.0"
+  refute _update
+  refute_grep "v1.0.0" <(grep '^curl' "$FAKE/calls")
+}
+
+# Replaces the new release's setup with one that signals the update.
+_setup_that_sends() {
+  local dir="$FAKE/build/prowlarr-stack-v2.0.0"
+  cat > "$dir/setup" <<STUB
+#!/usr/bin/env bash
+kill -$1 \$PPID
+sleep 0.2
+STUB
+  tar czf "$FAKE/releases/v2.0.0/prowlarr-stack-v2.0.0.tar.gz" -C "$FAKE/build" prowlarr-stack-v2.0.0
+  (cd "$FAKE/releases/v2.0.0" && sha256sum ./*.tar.gz > SHA256SUMS)
+}
+
+test_interrupted_update_rolls_back() {
+  _ready
+  _setup_that_sends TERM
+  refute _update
+  _assert_rolled_back
+}
+
+test_killed_update_keeps_settings_and_the_next_run_rolls_back() {
+  _ready
+  _setup_that_sends KILL
+  refute _update
+  _assert_settings_kept
+  sleep 0.5 # the killed update's own setup is still finishing
+  refute "$INSTALL/update" --version v2.0.0 --yes
+  _assert_rolled_back
+  [[ ! -e "$INSTALL/.update" ]]
+}
+
+test_failed_rollback_keeps_the_previous_version_for_another_try() {
+  _ready
+  touch "$FAKE/fail-setup-v2.0.0" "$FAKE/fail-setup-v1.0.0"
+  refute _update
+  [[ -d "$INSTALL/.update/previous" ]]
+  rm "$FAKE/fail-setup-v1.0.0"
+  refute _update
+  _assert_rolled_back
+}
+
+test_update_keeps_an_earlier_restores_snapshots() {
+  _ready
+  echo old > "$INSTALL/.env.pre-restore-X"
+  mkdir "$INSTALL/config.pre-restore-X"
+  _update
+  [[ -f "$INSTALL/.env.pre-restore-X" && -d "$INSTALL/config.pre-restore-X" ]]
+}
+
+test_dry_run_changes_nothing() {
+  _ready
+  "$INSTALL/update" --version v2.0.0 --yes --dry-run
+  _assert_on v1.0.0
+  [[ ! -e "$INSTALL/.update" ]]
+  refute_grep "^setup" "$FAKE/calls"
+}
+
+test_second_update_leaves_a_running_one_alone() {
+  _ready
+  mkdir -p "$INSTALL/.update/previous"
+  echo v0.9.0 > "$INSTALL/.update/previous/.version"
+  exec 8< "$INSTALL"
+  flock -n 8
+  refute _update
+  _assert_on v1.0.0
+  [[ -d "$INSTALL/.update/previous" ]]
+}
+
+test_interrupted_download_changes_nothing() {
+  _ready
+  cat > "$FAKE/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+kill -TERM $PPID
+STUB
+  refute _update
+  _assert_on v1.0.0
+  _assert_settings_kept
+  [[ ! -e "$INSTALL/.update" ]]
+}

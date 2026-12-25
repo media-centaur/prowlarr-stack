@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-systemctl --user restart prowlarr-stack
+cd "$(dirname "$0")/.."
+# shellcheck source=lib/common
+source scripts/lib/common
+
+stack_start
 systemctl --user status prowlarr-stack --no-pager
